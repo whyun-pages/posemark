@@ -340,14 +340,23 @@ body.md-img-dragging * { cursor: nwse-resize !important; }
 .cm-md-fence {
   font-family: var(--mono);
   font-size: .9em;
-  background: var(--code-block-bg);
 }
 .cm-md-math-raw, .cm-md-table-raw { font-family: var(--mono); font-size: .92em; }
 .cm-md-frontmatter {
   font-family: var(--mono);
   font-size: .85em;
   color: var(--fg-faint);
+}
+/* Code lines paint their background on a pseudo-element below CodeMirror's selection layer
+   (z-index -1, behind the text): a background on the line itself would hide the selection. */
+.cm-md-fence, .cm-md-frontmatter, .cm-source .cm-src-fence, .cm-source .cm-src-meta { position: relative; }
+.cm-md-fence::before, .cm-md-frontmatter::before, .cm-source .cm-src-fence::before, .cm-source .cm-src-meta::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
   background: var(--code-block-bg);
+  pointer-events: none;
 }
 
 /* ------------------------------------------------------------------ math field */
@@ -646,10 +655,9 @@ body.theme-dark .md-alert-caution { --alert: #f85149; }
 .cm-source .cm-src-h2 { font-size: 1.25em; }
 .cm-source .cm-src-h3 { font-size: 1.1em; }
 .cm-source .cm-src-h4, .cm-source .cm-src-h5, .cm-source .cm-src-h6 { color: var(--fg-soft, var(--fg)); }
-.cm-source .cm-src-fence { background: var(--code-block-bg); }
 .cm-source .cm-src-quote { color: var(--fg-muted); box-shadow: inset 3px 0 0 var(--quote-bar); padding-left: 12px; }
 .cm-source .cm-src-html { color: var(--hl-builtin); }
-.cm-source .cm-src-meta { color: var(--fg-muted); background: var(--code-block-bg); }
+.cm-source .cm-src-meta { color: var(--fg-muted); }
 .cm-source .cm-src-table { font-variant-numeric: tabular-nums; }
 .cm-source .cm-src-code { background: var(--code-inline-bg); color: var(--code-inline-fg); border-radius: 3px; padding: 0 1px; }
 .cm-source .cm-src-fence .cm-src-code { background: none; color: inherit; padding: 0; }
