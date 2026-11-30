@@ -64,9 +64,9 @@ export function scanBlocks(doc) {
       }
     }
 
-    // fenced code
+    // fenced code (a backtick fence's info string may not contain backticks, CommonMark 4.5)
     const fence = FENCE_RE.exec(text);
-    if (fence) {
+    if (fence && !(fence[1][0] === '`' && fence[2].includes('`'))) {
       const mark = fence[1];
       const info = fence[2].trim();
       let end = n;
