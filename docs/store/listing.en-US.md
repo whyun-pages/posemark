@@ -10,7 +10,7 @@ confirmed in current docs and should be re-checked against the live Partner Cent
 | Product name | must match a reserved name | `Posemark` |
 | Description | required, ≤ 10,000 chars, plain text, no HTML / code / URLs | 4,714 |
 | Short description | optional, ≤ 1,000 chars (only the first ~270 shown in some views) | 195 |
-| What's new in this version | ≤ 1,500 chars — leave blank on the first submission | 0.4.1 update text |
+| What's new in this version | ≤ 1,500 chars — leave blank on the first submission | 0.4.2 update text |
 | Product features | up to 20 items, ≤ 200 chars each, no own bullets | 20 items, longest 121 |
 | Search terms | up to 7 terms, ≤ 30 chars each; not shown to users; avoid competitor brand names and words like "free"/"best" | 7, longest 21 |
 | Screenshot captions | ≤ 200 chars each, up to 10 desktop screenshots | 7 screenshots and captions carried forward from 0.4.0, see `update-0.4.0.md` |
@@ -121,12 +121,12 @@ markdown to pdf
 
 ## What's new in this version
 
-Text for the 0.4.1 update.
+Text for the 0.4.2 update.
 
 ```
-You can now maximize a Mermaid diagram in a separate preview dialog and right-click it there to save or copy it.
+Clicking into a table cell no longer rewrites the table's original Markdown. The table source is updated only after you actually change a cell, so its formatting stays as written and the document is not marked as modified.
 
-Fixed an issue where SVG images defined only by a viewBox could disappear in the Markdown live preview.
+Posemark now starts faster: the Mermaid diagram engine loads only when a document contains a diagram.
 ```
 
 ## Copyright and trademark info
