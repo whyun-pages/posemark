@@ -453,13 +453,16 @@ export class EditableTableWidget extends WidgetType {
     pendingCell = null;
 
     const serialize = () => serializeTable(model);
+    // Keep the original document text until the editable table model actually changes.
+    let lastSerialized = serialize();
     const commit = () => {
       if (state.timer) {
         clearTimeout(state.timer);
         state.timer = 0;
       }
       const src = serialize();
-      if (src === state.source) return;
+      if (src === lastSerialized) return;
+      lastSerialized = src;
       const to = state.from + state.source.length;
       state.source = src;
       view.dispatch({ changes: { from: state.from, to, insert: src } });
