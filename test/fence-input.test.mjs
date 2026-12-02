@@ -1,9 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import MarkdownIt from 'markdown-it';
+import { EditorState } from '@codemirror/state';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { fenceOpenerEdit } from '../src/renderer/fence-input.js';
+import { inCodeAt } from '../src/renderer/code-scope.js';
 
 const md = new MarkdownIt();
+
+// The editor's guard before the third backtick: is the caret at `|` (with the auto-paired
+// backticks still around it) inside code that rules out opening a fence?
+function blocked(doc) {
+  const at = doc.indexOf('|');
+  const state = EditorState.create({ doc: doc.slice(0, at) + doc.slice(at + 1), extensions: markdown({ base: markdownLanguage }) });
+  return inCodeAt(state, at, state.doc.lineAt(at).from);
+}
 
 // Type the third backtick at `|` in `line` and return the line with the caret marked.
 function type(line) {
@@ -42,6 +53,13 @@ test('the typed fence renders as a closed code block that ends where it should',
   const html = md.render(doc(type('``|``')));
   assert.match(html, /<pre><code class="language-js">const a = 1;\n<\/code><\/pre>/);
   assert.match(html, /<p>after<\/p>/);
+});
+
+test('a fence opens where Markdown allows one, not in an indented code block', () => {
+  assert.equal(blocked('para\n\n``|``'), false);
+  assert.equal(blocked('- item\n\n    ``|``'), false); // fence nested in a list item
+  assert.equal(blocked('para\n\n    ``|``'), true); // first line of an indented code block
+  assert.equal(blocked('```\ncode\n``|``'), true); // inside an open fence
 });
 
 test('a backtick fence info string cannot contain backticks', () => {

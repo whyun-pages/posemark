@@ -20,6 +20,7 @@ import { syntaxHighlighting, HighlightStyle, LanguageDescription, syntaxTree } f
 import { tags } from '@lezer/highlight';
 import { fitDelimiters, isDelimiterMarker } from './emphasis.js';
 import { fenceOpenerEdit } from './fence-input.js';
+import { inCodeAt } from './code-scope.js';
 import { search, searchKeymap, openSearchPanel } from '@codemirror/search';
 import { autocompletion } from '@codemirror/autocomplete';
 import { livePreview, focusMode, setFocusMode } from './live-preview.js';
@@ -152,19 +153,6 @@ export const sourceMode = new Compartment();
 // ---------------------------------------------------------------------------
 // smart typography: -- -> em dash, ... -> ellipsis, straight quotes -> curly
 // ---------------------------------------------------------------------------
-const CODE_NODES = new Set(['FencedCode', 'CodeBlock', 'InlineCode', 'CodeText', 'HTMLBlock']);
-
-// `startedBefore` only counts code that begins before that offset (an enclosing block, not
-// something opening at the caret's own line).
-function inCodeAt(state, pos, startedBefore = Infinity) {
-  let node = syntaxTree(state).resolveInner(Math.min(Math.max(pos, 0), state.doc.length), -1);
-  while (node) {
-    if (CODE_NODES.has(node.name) && node.from < startedBefore) return true;
-    node = node.parent;
-  }
-  return false;
-}
-
 const WORD = /[\p{L}\p{N}]/u;
 
 export { inCodeAt };
@@ -266,7 +254,8 @@ export const autoPair = EditorView.inputHandler.of((view, from, to, text) => {
   if (isMd) {
     if (WRAP_ONLY.has(text)) return false;
     // the third backtick at the start of a line opens a fenced code block, not a pair of ``` runs.
-    // Checked before inCodeAt: the paired ``|`` already parses as a fence opening on this line.
+    // Checked before inCodeAt: the paired ``|`` already parses as a fence opening on this line
+    // (an indented code block opening there still blocks it).
     const line = doc.lineAt(from);
     if (text === '`' && !inCodeAt(state, from, line.from)) {
       const fence = fenceOpenerEdit(line.text.slice(0, from - line.from), line.text.slice(to - line.from));
