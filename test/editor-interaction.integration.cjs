@@ -1,0 +1,524 @@
+// Interaction tests for everyday writing in the editor: the real app (own profile, so a running
+// Posemark is left alone) gets real keyboard, mouse and clipboard events, and each case compares
+// the document and caret afterwards.
+//
+//   pnpm test:interaction            all cases
+//   pnpm test:interaction -- list    only cases whose id or area contains "list"
+//
+// In the case docs, ‸ marks the caret and ⟦ … ⟧ a selection (anchor at ⟦, head at ⟧).
+// A case with `known` documents a bug that is not fixed yet: it is reported, but does not fail
+// the run; once it passes, the run fails so the marker gets removed.
+'use strict';
+const { app, BrowserWindow, clipboard } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.resolve(__dirname, '..');
+const work = path.join(root, 'tmp', `editor-interaction-${process.pid}`);
+fs.mkdirSync(path.join(work, 'profile'), { recursive: true });
+const docPath = path.join(work, 'notes.md');
+fs.writeFileSync(docPath, '');
+app.setPath('userData', path.join(work, 'profile'));
+app.commandLine.appendSwitch('force-device-scale-factor', '1');
+
+// the filter is ours; take it out so the app does not try to open it as a file
+const filter = process.argv.slice(2).find((a) => !a.startsWith('-') && !/\.(c?js|md)$/i.test(a) && a !== '.');
+process.argv = process.argv.filter((a) => a !== filter && a !== '--');
+process.argv.push(docPath); // the app opens it like a file given on the command line
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const CARET = '‸';
+const SEL_START = '⟦';
+const SEL_END = '⟧';
+
+// ---------------------------------------------------------------------------
+// cases
+// ---------------------------------------------------------------------------
+const NAV_DOC = [
+  '# Notes',
+  '',
+  'First paragraph with **bold** and `code`.',
+  '',
+  '$$',
+  'E = mc^2',
+  '$$',
+  '',
+  '| a | b |',
+  '| --- | --- |',
+  '| 1 | 2 |',
+  '',
+  '![missing](nowhere.png)',
+  '',
+  '```mermaid',
+  'flowchart LR',
+  '  A --> B',
+  '```',
+  '',
+  '---',
+  '',
+  '- one',
+  '- two',
+  '',
+  'Last line.',
+].join('\n');
+
+const cases = [
+  // lists ------------------------------------------------------------------
+  { id: 'list-enter-bullet', area: 'list', name: 'Enter continues a bullet list', doc: '- apple‸', steps: [['key', 'Enter']], expect: '- apple\n- ‸' },
+  {
+    id: 'list-enter-empty-ends',
+    area: 'list',
+    name: 'Enter on an empty last item ends the list (text typed next is a new paragraph)',
+    doc: '- apple\n- ‸',
+    steps: [['key', 'Enter'], ['type', 'after']],
+    check: (t) => !/^- apple\nafter$/.test(t.doc) && /\nafter$/.test(t.doc) && !/- after/.test(t.doc),
+    expected: '- apple\n\nafter (a paragraph after the list)',
+  },
+  { id: 'list-enter-ordered', area: 'list', name: 'Enter continues an ordered list', doc: '1. one‸', steps: [['key', 'Enter']], expect: '1. one\n2. ‸' },
+  { id: 'list-enter-renumber', area: 'list', name: 'Enter in the middle of an ordered list renumbers the rest', doc: '1. one‸\n2. two', steps: [['key', 'Enter']], expect: '1. one\n2. ‸\n3. two' },
+  { id: 'list-enter-task', area: 'list', name: 'Enter continues a task list with an unchecked box', doc: '- [x] done‸', steps: [['key', 'Enter']], expect: '- [x] done\n- [ ] ‸' },
+  { id: 'list-enter-split', area: 'list', name: 'Enter in the middle of an item splits it', doc: '- ab‸cd', steps: [['key', 'Enter']], expect: '- ab\n- ‸cd' },
+  {
+    id: 'list-tab-bullet',
+    area: 'list',
+    name: 'Tab nests a bullet item under the previous one',
+    doc: '- a\n- ‸b',
+    steps: [['key', 'Tab']],
+    check: (t) => /^- a\n {2,4}- ‸b$/.test(t.text),
+    expected: '- a\n  - ‸b (nested)',
+  },
+  {
+    id: 'list-tab-ordered',
+    area: 'list',
+    name: 'Tab nests an ordered item (needs at least 3 spaces to nest under "1. ")',
+    doc: '1. a\n2. ‸b',
+    steps: [['key', 'Tab']],
+    check: (t) => /^1\. a\n {3,4}\d\. ‸b$/.test(t.text),
+    expected: '1. a\n   1. ‸b (nested)',
+  },
+  { id: 'list-shift-tab', area: 'list', name: 'Shift+Tab lifts a nested item back out', doc: '- a\n  - ‸b', steps: [['key', 'Shift+Tab']], expect: '- a\n- ‸b' },
+  { id: 'list-backspace-marker', area: 'list', name: 'Backspace at the start of an item removes the marker', doc: '- ‸a', steps: [['key', 'Backspace']], expect: '‸a' },
+  {
+    id: 'list-menu-ordered-numbering',
+    area: 'list',
+    name: 'Paragraph › Ordered List numbers the selected lines from 1',
+    doc: 'Intro\n\n⟦apple\npear⟧',
+    steps: [['run', 'para:ol']],
+    expectDoc: 'Intro\n\n1. apple\n2. pear',
+  },
+
+  // quotes -----------------------------------------------------------------
+  { id: 'quote-enter', area: 'quote', name: 'Enter continues a quote', doc: '> quote‸', steps: [['key', 'Enter']], expect: '> quote\n> ‸' },
+  {
+    id: 'quote-enter-empty-ends',
+    area: 'quote',
+    name: 'Enter on an empty quote line ends the quote',
+    doc: '> quote\n> ‸',
+    steps: [['key', 'Enter'], ['type', 'after']],
+    check: (t) => /\nafter$/.test(t.doc) && !/> ?after/.test(t.doc) && !/^> quote\nafter$/.test(t.doc),
+    expected: '> quote\n\nafter (a paragraph after the quote)',
+  },
+
+  // headings ---------------------------------------------------------------
+  { id: 'heading-enter-end', area: 'heading', name: 'Enter at the end of a heading starts a plain line', doc: '# Title‸', steps: [['key', 'Enter']], expect: '# Title\n‸' },
+  { id: 'heading-enter-start', area: 'heading', name: 'Enter at the start of a heading pushes it down', doc: '‸# Title', steps: [['key', 'Enter']], expect: '\n‸# Title' },
+  { id: 'heading-menu-h1', area: 'heading', name: 'Heading 1 turns an H2 into an H1', doc: '## Ti‸tle', steps: [['run', 'para:h1']], expectDoc: '# Title' },
+  { id: 'heading-menu-paragraph', area: 'heading', name: 'Paragraph removes the heading marker', doc: '## Ti‸tle', steps: [['run', 'para:p']], expectDoc: 'Title' },
+  { id: 'heading-step-down', area: 'heading', name: 'Decrease Heading Level: H2 → H3', doc: '## Ti‸tle', steps: [['run', 'para:headingDown']], expectDoc: '### Title' },
+  { id: 'heading-step-up', area: 'heading', name: 'Increase Heading Level: H2 → H1', doc: '## Ti‸tle', steps: [['run', 'para:headingUp']], expectDoc: '# Title' },
+  {
+    id: 'heading-step-down-paragraph',
+    area: 'heading',
+    name: 'Decrease Heading Level on a plain paragraph does not make it the biggest heading',
+    doc: 'Just text‸',
+    steps: [['run', 'para:headingDown']],
+    check: (t) => t.doc !== '# Just text',
+    expected: 'not "# Just text" (unchanged, or the smallest heading)',
+  },
+
+  // inline formatting ------------------------------------------------------
+  { id: 'fmt-bold-selection', area: 'format', name: 'Bold wraps the selection', doc: 'say ⟦hi⟧', steps: [['run', 'fmt:bold']], expectDoc: 'say **hi**' },
+  { id: 'fmt-bold-toggle-off', area: 'format', name: 'Bold again on the bolded word removes it', doc: 'say ⟦hi⟧', steps: [['run', 'fmt:bold'], ['run', 'fmt:bold']], expectDoc: 'say hi' },
+  { id: 'fmt-bold-empty', area: 'format', name: 'Bold with no selection leaves the caret between the markers', doc: 'x ‸', steps: [['run', 'fmt:bold']], expect: 'x **‸**' },
+  { id: 'fmt-code-toggle-off', area: 'format', name: 'Inline code again on the same word removes it', doc: 'a ⟦b⟧', steps: [['run', 'fmt:code'], ['run', 'fmt:code']], expectDoc: 'a b' },
+  { id: 'fmt-link', area: 'format', name: 'Hyperlink wraps the selected text', doc: 'see ⟦docs⟧', steps: [['run', 'fmt:link']], expectDoc: 'see [docs](https://)' },
+
+  // typing with auto pairing -----------------------------------------------
+  { id: 'pair-paren', area: 'typing', name: '( pairs and ) steps over the closer', doc: 'x ‸', steps: [['type', '(a)']], expect: 'x (a)‸' },
+  { id: 'pair-backspace', area: 'typing', name: 'Backspace inside an empty pair removes both halves', doc: 'x ‸', steps: [['type', '('], ['key', 'Backspace']], expect: 'x ‸' },
+  { id: 'pair-bold-ascii', area: 'typing', name: 'Typing **bold** after a space gives exactly that', doc: 'a ‸', steps: [['type', '**bold**']], expect: 'a **bold**‸' },
+  { id: 'pair-bold-line-start', area: 'typing', name: 'Typing **bold** at the start of a line', doc: '‸', steps: [['type', '**b**']], expect: '**b**‸' },
+  { id: 'pair-bold-cjk', area: 'typing', name: 'Typing **重点** right after Chinese text', doc: '这是‸', steps: [['type', '**重点**']], expect: '这是**重点**‸' },
+  { id: 'pair-italic-cjk', area: 'typing', name: 'Typing *斜体* right after Chinese text', doc: '中文‸', steps: [['type', '*斜体*']], expect: '中文*斜体*‸' },
+  { id: 'pair-code-inline', area: 'typing', name: 'Typing `code` gives one pair of backticks', doc: 'x ‸', steps: [['type', '`c`']], expect: 'x `c`‸' },
+
+  // smart typography -------------------------------------------------------
+  { id: 'smart-table-rule', area: 'typing', name: 'Typing a table delimiter row keeps the dashes', doc: '| a | b |\n‸', steps: [['type', '| --- | --- |']], expect: '| a | b |\n| --- | --- |‸' },
+  { id: 'smart-html-comment', area: 'typing', name: 'Typing an HTML comment keeps <!-- -->', doc: '‸', steps: [['type', '<!-- note -->']], expect: '<!-- note -->‸' },
+  { id: 'smart-quotes-cjk', area: 'typing', name: 'Quotes typed after Chinese text open and close correctly', doc: '他说‸', steps: [['type', '"好"']], expect: '他说“好”‸' },
+  { id: 'smart-quotes-ascii', area: 'typing', name: 'Quotes typed after a space open and close correctly', doc: 'say ‸', steps: [['type', '"hi"']], expect: 'say “hi”‸' },
+
+  // code blocks ------------------------------------------------------------
+  { id: 'code-enter-indent', area: 'code', name: 'Enter inside a code block keeps the indentation', doc: '```js\nif (a) {\n  x‸\n```', steps: [['key', 'Enter']], expect: '```js\nif (a) {\n  x\n  ‸\n```' },
+  { id: 'code-fence-typing', area: 'code', name: 'Typing ``` at the start of a line opens a closed fence', doc: 'text\n‸', steps: [['type', '```']], check: (t) => /^text\n```‸\n```$/.test(t.text), expected: 'text\n```‸\n```' },
+
+  // undo -------------------------------------------------------------------
+  { id: 'undo-typing', area: 'undo', name: 'Ctrl+Z undoes a burst of typing', doc: 'x ‸', fresh: true, steps: [['type', 'hello'], ['key', 'Ctrl+Z']], expect: 'x ‸' },
+  { id: 'undo-pair', area: 'undo', name: 'Ctrl+Z after an auto pair removes both halves', doc: 'x ‸', fresh: true, steps: [['type', '('], ['key', 'Ctrl+Z']], expect: 'x ‸' },
+  { id: 'undo-list-enter', area: 'undo', name: 'Ctrl+Z after Enter in a list restores the item', doc: '- a‸', fresh: true, steps: [['key', 'Enter'], ['key', 'Ctrl+Z']], expect: '- a‸' },
+  { id: 'redo', area: 'undo', name: 'Ctrl+Y redoes', doc: 'x ‸', fresh: true, steps: [['type', 'hi'], ['key', 'Ctrl+Z'], ['key', 'Ctrl+Y']], expect: 'x hi‸' },
+
+  // paste ------------------------------------------------------------------
+  { id: 'paste-plain', area: 'paste', name: 'Pasting plain text inserts it as is', doc: 'a ‸', steps: [['paste', { text: 'one\ntwo' }]], expect: 'a one\ntwo‸' },
+  { id: 'paste-html', area: 'paste', name: 'Pasting rich text converts it to Markdown', doc: '‸', steps: [['paste', { html: '<p><b>bold</b> and <a href="https://example.com">link</a></p>', text: 'bold and link' }]], check: (t) => /\*\*bold\*\* and \[link\]\(https:\/\/example\.com\)/.test(t.doc), expected: '**bold** and [link](https://example.com)' },
+  { id: 'paste-in-code', area: 'paste', name: 'Rich text pasted inside a code block stays plain', doc: '```\n‸\n```', steps: [['paste', { html: '<b>x</b> y', text: 'x y' }]], expectDoc: '```\nx y\n```' },
+
+  // caret movement around rendered blocks ----------------------------------
+  {
+    id: 'nav-down-through-blocks',
+    area: 'navigation',
+    name: 'ArrowDown walks from the top to the end through math, table, image, diagram and rule',
+    doc: '‸' + NAV_DOC,
+    run: async (t) => {
+      const heads = [await t.head()];
+      for (let i = 0; i < 60; i++) {
+        await t.key('ArrowDown');
+        heads.push(await t.head());
+        if (heads.at(-1) >= NAV_DOC.lastIndexOf('\n') + 1) break;
+      }
+      const lastLine = NAV_DOC.lastIndexOf('\n') + 1;
+      const stuck = heads.findIndex((h, i) => i > 0 && h < heads[i - 1]);
+      const reached = heads.at(-1) >= lastLine;
+      return { ok: reached && stuck < 0, actual: `lines visited: ${(await t.linesOf(heads)).join(' → ')}`, expected: `reaches line ${NAV_DOC.split('\n').length} without moving backwards` };
+    },
+  },
+  {
+    id: 'nav-up-through-blocks',
+    area: 'navigation',
+    name: 'ArrowUp walks from the end back to the top',
+    doc: NAV_DOC + '‸',
+    run: async (t) => {
+      const heads = [await t.head()];
+      for (let i = 0; i < 60 && heads.at(-1) > 0; i++) {
+        await t.key('ArrowUp');
+        heads.push(await t.head());
+        if (heads.at(-1) === heads.at(-2) && heads.at(-1) > 0 && i > 2 && heads.at(-3) === heads.at(-1)) break;
+      }
+      const back = heads.findIndex((h, i) => i > 0 && h > heads[i - 1]);
+      return { ok: heads.at(-1) <= 7 && back < 0, actual: `lines visited: ${(await t.linesOf(heads)).join(' → ')}`, expected: 'reaches line 1 without moving forwards' };
+    },
+  },
+  {
+    id: 'nav-backspace-after-table',
+    area: 'navigation',
+    name: 'Backspace at the start of the paragraph after a table leaves the table intact',
+    doc: 'before\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n‸after',
+    steps: [['key', 'Backspace']],
+    check: (t) => t.doc.includes('| a | b |\n| --- | --- |\n| 1 | 2 |') && t.doc.includes('after'),
+    expected: 'the table rows unchanged, only the blank line removed',
+  },
+
+  // mouse ------------------------------------------------------------------
+  {
+    id: 'click-heading',
+    area: 'mouse',
+    name: 'Clicking a rendered heading puts the caret in that heading',
+    doc: '# Title here\n\nBody text.‸',
+    steps: [['clickText', 'here']],
+    check: (t) => t.line === 1,
+    expected: 'caret on line 1',
+  },
+  {
+    id: 'click-below-end',
+    area: 'mouse',
+    name: 'Clicking the empty space below the text puts the caret at the end',
+    doc: '‸First line.\n\nSecond line.',
+    steps: [['clickBelow']],
+    check: (t) => t.head === t.doc.length,
+    expected: 'caret at the end of the document',
+  },
+
+  // tables -----------------------------------------------------------------
+  {
+    id: 'table-type-tab',
+    area: 'table',
+    name: 'Typing in a table cell and Tab to the next cell updates the Markdown',
+    doc: 'x‸\n\n| a | b |\n| --- | --- |\n|  |  |',
+    steps: [['clickCell', 0, 0], ['type', 'p'], ['key', 'Tab'], ['type', 'q'], ['key', 'Escape']],
+    check: (t) => /\|\s*p\s*\|\s*q\s*\|/.test(t.doc),
+    expected: '| p | q |',
+  },
+  {
+    id: 'table-pipe',
+    area: 'table',
+    name: 'A | typed in a table cell is escaped instead of splitting the cell',
+    doc: 'x‸\n\n| a | b |\n| --- | --- |\n|  |  |',
+    steps: [['clickCell', 0, 0], ['type', 'a|b'], ['key', 'Escape']],
+    check: (t) => /\|\s*a\\\|b\s*\|\s*\|/.test(t.doc),
+    expected: '| a\\|b |  |',
+  },
+  {
+    id: 'table-header-only',
+    area: 'table',
+    name: 'A table with only its header and delimiter row at the end of the document renders',
+    doc: 'Intro\n\n| a | b |\n| --- | --- |‸',
+    run: async (t) => {
+      const before = errors.length;
+      await t.key('ArrowUp');
+      await t.key('ArrowUp');
+      await sleep(200);
+      const rendered = await js(`!!document.querySelector('.cm-content .md-table')`);
+      const failed = errors.slice(before).filter((e) => /live preview failed/.test(e));
+      return { ok: rendered && !failed.length, actual: failed.length ? failed[0] : `table rendered: ${rendered}`, expected: 'the table renders, no live preview error' };
+    },
+  },
+];
+
+// Bugs found by this suite and not fixed yet. id -> what goes wrong.
+const KNOWN = {
+  'list-enter-empty-ends': 'the first Enter turns the list loose and adds another "- "; it takes a second Enter to leave the list',
+  'quote-enter-empty-ends': 'Enter on an empty "> " line adds another ">" line instead of ending the quote',
+  'list-tab-ordered': 'Tab indents by 2 spaces, which is not enough to nest under "1. ", so the item stays at the same level',
+  'list-menu-ordered-numbering': 'toggleList numbers items with the document line number instead of counting from 1',
+  'heading-step-down-paragraph': 'stepHeading turns any non-heading line into "# " whatever the direction',
+  'fmt-bold-toggle-off': 'the command leaves the inner text selected, and toggling only unwraps when the markers are inside the selection',
+  'fmt-code-toggle-off': 'same as fmt-bold-toggle-off',
+  'pair-bold-ascii': 'the closing "**": the second "*" hits the "*|*" → "**|**" rule and adds another pair',
+  'pair-bold-line-start': 'same as pair-bold-ascii',
+  'pair-bold-cjk': 'no pair is opened after a CJK letter, but the closing "**" still opens one',
+  'pair-code-inline': 'inside `…` inCodeAt() is true, so the closing backtick is inserted instead of stepping over',
+  'smart-table-rule': '"--" becomes an em dash anywhere but at the line start, so "| --- |" turns into "| —- |"',
+  'smart-html-comment': 'same rule: "<!--" becomes "<!—"',
+  'smart-quotes-cjk': 'a quote after a CJK letter is taken as closing, so the opening quote is ”',
+  'table-header-only': 'scanBlocks assumes a body row: end = ln + 2 reads past the last line and live preview throws',
+};
+
+// ---------------------------------------------------------------------------
+// driver
+// ---------------------------------------------------------------------------
+let win;
+let current = '(startup)';
+const errors = [];
+const js = (source) => win.webContents.executeJavaScript(source, true);
+
+function parseMarked(marked) {
+  let doc = '';
+  let anchor = null;
+  let head = null;
+  for (const ch of marked) {
+    if (ch === CARET) anchor = head = doc.length;
+    else if (ch === SEL_START) anchor = doc.length;
+    else if (ch === SEL_END) head = doc.length;
+    else doc += ch;
+  }
+  if (anchor == null) anchor = head = doc.length;
+  if (head == null) head = anchor;
+  return { doc, anchor, head };
+}
+
+const t = {
+  async setDoc(marked, { fresh = false } = {}) {
+    const { doc, anchor, head } = parseMarked(marked);
+    await js(`(() => {
+      const v = window.__ink.view();
+      const T = v.state.update({}).constructor;
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: ${JSON.stringify(doc)} },
+        selection: { anchor: ${anchor}, head: ${head} }, annotations: T.addToHistory.of(false) });
+      v.focus();
+    })()`);
+    await sleep(fresh ? 650 : 120); // past the history grouping delay when undo is tested
+  },
+  async state() {
+    return js(`(() => {
+      const s = window.__ink.view().state;
+      const d = s.doc.toString();
+      const r = s.selection.main;
+      const text = r.empty ? d.slice(0, r.head) + '${CARET}' + d.slice(r.head)
+        : d.slice(0, r.from) + '${SEL_START}' + d.slice(r.from, r.to) + '${SEL_END}' + d.slice(r.to);
+      return { doc: d, text, head: r.head, line: s.doc.lineAt(r.head).number };
+    })()`);
+  },
+  head: () => js('window.__ink.view().state.selection.main.head'),
+  linesOf: (heads) => js(`(${JSON.stringify(heads)}).map((h) => window.__ink.view().state.doc.lineAt(h).number)`),
+  async key(spec) {
+    const parts = spec.split('+');
+    const name = parts.pop();
+    const keyCode = { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right' }[name] || name;
+    const modifiers = parts.map((m) => ({ Ctrl: 'control', Shift: 'shift', Alt: 'alt' })[m]);
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+    await sleep(70);
+  },
+  async type(text) {
+    for (const ch of text) {
+      win.webContents.sendInputEvent({ type: 'char', keyCode: ch });
+      await sleep(35);
+    }
+    await sleep(60);
+  },
+  async click(x, y) {
+    for (const type of ['mouseDown', 'mouseUp']) {
+      win.webContents.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1 });
+      await sleep(30);
+    }
+    await sleep(150);
+  },
+  // Plain text goes through the real clipboard and Paste; rich text is handed to the page as a
+  // paste event carrying both flavours, like a copy from a browser would.
+  async paste({ text = '', html = '' }) {
+    if (!html) {
+      clipboard.writeText(text);
+      win.webContents.paste();
+    } else {
+      await js(`(() => {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', ${JSON.stringify(text)});
+        dt.setData('text/html', ${JSON.stringify(html)});
+        const target = document.activeElement || window.__ink.view().contentDOM;
+        target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      })()`);
+    }
+    await sleep(250);
+  },
+  async run(id) {
+    await js(`window.__ink.run(${JSON.stringify(id)})`);
+    await sleep(100);
+  },
+};
+
+async function step([kind, ...args]) {
+  if (kind === 'key') return t.key(args[0]);
+  if (kind === 'type') return t.type(args[0]);
+  if (kind === 'run') return t.run(args[0]);
+  if (kind === 'paste') return t.paste(args[0]);
+  if (kind === 'clickText') {
+    const at = await js(`(() => {
+      const v = window.__ink.view();
+      const i = v.state.doc.toString().indexOf(${JSON.stringify(args[0])});
+      const c = i < 0 ? null : v.coordsAtPos(i + 1);
+      return c && { x: c.left + 1, y: (c.top + c.bottom) / 2 };
+    })()`);
+    if (!at) throw Error('text not on screen: ' + args[0]);
+    return t.click(at.x, at.y);
+  }
+  if (kind === 'clickBelow') {
+    const at = await js(`(() => {
+      const v = window.__ink.view();
+      const last = v.coordsAtPos(v.state.doc.length);
+      const box = v.scrollDOM.getBoundingClientRect();
+      return { x: last.left + 40, y: Math.min(box.bottom - 10, last.bottom + 120) };
+    })()`);
+    return t.click(at.x, at.y);
+  }
+  if (kind === 'clickCell') {
+    // a table shows rendered until clicked; the click opens the editable grid, a second one
+    // lands in the cell
+    const [r, c] = args;
+    const centre = (sel) => js(`(() => {
+      const cell = document.querySelector(${JSON.stringify(sel)});
+      if (!cell) return null;
+      const b = cell.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    })()`);
+    const edit = `.cm-content td[data-r="${r}"][data-c="${c}"]`;
+    let at = await centre(edit);
+    if (!at) {
+      const shown = await centre(`.cm-content .md-table tbody tr:nth-child(${r + 1}) td:nth-child(${c + 1})`);
+      if (!shown) throw Error('table not rendered');
+      await t.click(shown.x, shown.y);
+      await sleep(200);
+      at = await centre(edit);
+    }
+    if (!at) throw Error('table did not open for editing');
+    return t.click(at.x, at.y);
+  }
+  if (kind === 'wait') return sleep(args[0]);
+  throw Error('unknown step ' + kind);
+}
+
+async function runCase(c) {
+  await t.setDoc(c.doc, { fresh: c.fresh });
+  if (c.run) return c.run(t);
+  for (const s of c.steps) await step(s);
+  await sleep(120);
+  const st = await t.state();
+  if (c.expect != null) return { ok: st.text === c.expect, actual: st.text, expected: c.expect };
+  if (c.expectDoc != null) return { ok: st.doc === c.expectDoc, actual: st.doc, expected: c.expectDoc };
+  return { ok: !!c.check(st), actual: st.text, expected: c.expected };
+}
+
+const show = (s) => JSON.stringify(s).slice(1, -1).replace(/\\"/g, '"');
+
+async function main() {
+  win = await new Promise((resolve) => {
+    const pick = () => BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w.webContents.getURL().includes('index.html'));
+    const timer = setInterval(() => {
+      const w = pick();
+      if (w) {
+        clearInterval(timer);
+        resolve(w);
+      }
+    }, 100);
+  });
+  win.webContents.on('console-message', (e) => {
+    if (e.level === 'error' || e.level === 3) errors.push(`${current}: ${e.message}`);
+  });
+  for (let i = 0; i < 100; i++) {
+    if (await js('!!(window.__ink && window.__ink.view())').catch(() => false)) break;
+    await sleep(100);
+  }
+  await sleep(800);
+  win.show();
+  win.focus();
+  win.webContents.focus();
+
+  const selected = cases.filter((c) => !filter || c.id.includes(filter) || c.area.includes(filter));
+  const results = [];
+  for (const c of selected) {
+    let r;
+    current = c.id;
+    try {
+      r = await runCase(c);
+    } catch (err) {
+      r = { ok: false, actual: 'error: ' + (err && err.message), expected: c.expected || c.expect || c.expectDoc };
+    }
+    const known = KNOWN[c.id];
+    const status = r.ok ? (known ? 'FIXED' : 'pass') : known ? 'known' : 'FAIL';
+    results.push({ ...c, ...r, status, known });
+    const mark = { pass: '✓', FAIL: '✗', known: '•', FIXED: '!' }[status];
+    console.log(`${mark} [${c.area}] ${c.id}: ${c.name}`);
+    if (status !== 'pass') {
+      if (known) console.log(`    known bug: ${known}`);
+      console.log(`    expected: ${show(r.expected)}`);
+      console.log(`    actual:   ${show(r.actual)}`);
+    }
+  }
+
+  const count = (s) => results.filter((r) => r.status === s).length;
+  console.log(`\n${results.length} cases: ${count('pass')} pass, ${count('FAIL')} fail, ${count('known')} known bugs, ${count('FIXED')} fixed (remove from KNOWN)`);
+  if (errors.length) console.log(`renderer errors:\n  ${[...new Set(errors)].join('\n  ')}`);
+  return count('FAIL') + count('FIXED') ? 1 : 0;
+}
+
+setTimeout(() => {
+  console.error('editor interaction tests: deadline exceeded');
+  app.exit(2);
+}, 240000);
+
+app.whenReady().then(() =>
+  main()
+    .then((code) => app.exit(code))
+    .catch((err) => {
+      console.error(err);
+      app.exit(2);
+    })
+    .finally(() => {
+      try {
+        fs.rmSync(work, { recursive: true, force: true });
+      } catch {
+        /* the profile may still be locked; tmp/ is ignored anyway */
+      }
+    }),
+);
+
+require('../src/main/main.js');

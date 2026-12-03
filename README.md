@@ -34,6 +34,7 @@ Then drop the official `electron-v<version>-win32-x64.zip` (from
 ```bash
 pnpm test            # unit tests (node:test): Markdown renderer, paths, images, math, diagrams, outline, word count, drafts, user themes
 pnpm test:website    # build and verify the website export UI and portable offline output
+pnpm test:interaction # build and drive the real editor with keyboard, mouse and paste (`-- list` runs one area)
 pnpm test:shell      # Windows: compile and smoke-test the native Store context-menu extension
 pnpm dist            # package an installer for the current OS into release/
 pnpm dist:store      # Microsoft Store package (MSIX/.appx) into release/

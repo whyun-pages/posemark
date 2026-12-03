@@ -28,6 +28,7 @@
     "dev": "node build.mjs --watch",
     "test": "node --test \"test/**/*.test.mjs\"",
     "test:website": "node build.mjs && electron test/website-export.integration.cjs",
+    "test:interaction": "node build.mjs && electron test/editor-interaction.integration.cjs",
     "dist": "node build.mjs && electron-builder --publish never",
     "dist:store": "node build.mjs && electron-builder --config build/appx/builder.cjs --win appx --x64 --publish never -c.toolsets.winCodeSign=1.1.0",
     "test:shell": "node build/shell/build.cjs --test",
