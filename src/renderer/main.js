@@ -3419,7 +3419,7 @@ async function diagramPng(svgEl) {
 }
 
 function diagramMenuItems(el) {
-  const svgEl = el.querySelector('.md-diagram-holder svg, .md-live-body svg, .md-diagram-dialog > svg');
+  const svgEl = el.querySelector('.md-diagram-holder svg, .md-live-body svg, .md-diagram-viewport > svg');
   const stem = (S.path ? basename(S.path).replace(/\.[^.]+$/, '') : 'diagram') + '-diagram';
   const items = [];
   if (!svgEl) return [{ label: 'Diagram is not rendered yet', run: () => {} }];

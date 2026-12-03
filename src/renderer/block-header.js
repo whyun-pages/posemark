@@ -1,4 +1,5 @@
 import { tr } from './i18n.js';
+import { anchoredScroll, fitZoom, initialZoom, MAX_ZOOM, MIN_ZOOM, naturalSize, stepZoom, wheelZoom, zoomLabel } from './diagram-zoom.js';
 
 const icons = {
   copy: '<rect x="6" y="6" width="8" height="8" rx="1.5"/><path d="M10 3H3v7"/>',
@@ -7,6 +8,9 @@ const icons = {
   preview: '<rect x="1.5" y="2" width="5" height="4" rx="1"/><rect x="9.5" y="10" width="5" height="4" rx="1"/><path d="M4 6v6h5.5"/>',
   expand: '<path d="M10 2h4v4M14 2 9 7M6 14H2v-4m0 4 5-5"/>',
   collapse: '<path d="M14 6h-4V2m0 4 4-4M2 10h4v4m0-4-4 4"/>',
+  zoomIn: '<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5M5 7h4M7 5v4"/>',
+  zoomOut: '<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5M5 7h4"/>',
+  fit: '<path d="M2 5.5V2h3.5m5 0H14v3.5m0 5V14h-3.5m-5 0H2v-3.5"/><rect x="5" y="5" width="6" height="6" rx="1"/>',
   more: '<circle cx="3" cy="8" r=".8"/><circle cx="8" cy="8" r=".8"/><circle cx="13" cy="8" r=".8"/>',
 };
 
@@ -114,24 +118,17 @@ export function createDiagramHeader({ id, frame, holder, source, measure, menu }
     const svg = holder.querySelector(':scope > svg');
     if (!svg) return;
     select(0);
-    const dialog = document.createElement('dialog');
-    dialog.className = 'md-diagram-dialog';
-    dialog.contentEditable = 'false';
-    dialog.setAttribute('aria-label', tr('Diagram view'));
-    const restore = button('collapse', 'Restore diagram', () => dialog.close());
-    restore.autofocus = true;
-    dialog.addEventListener('mousedown', (event) => event.stopPropagation());
-    dialog.addEventListener('close', () => {
-      holder.appendChild(svg);
-      dialog.remove();
-      if (expand.isConnected) {
-        expand.focus({ preventScroll: true });
-        measure();
-      }
+    openDiagramDialog({
+      svg,
+      frame,
+      onClose: () => {
+        holder.appendChild(svg);
+        if (expand.isConnected) {
+          expand.focus({ preventScroll: true });
+          measure();
+        }
+      },
     });
-    dialog.append(restore, svg);
-    frame.appendChild(dialog);
-    dialog.showModal();
   });
   expand.setAttribute('aria-haspopup', 'dialog');
   const more = button('more', 'More actions', () => menu(more));
@@ -140,4 +137,176 @@ export function createDiagramHeader({ id, frame, holder, source, measure, menu }
   header.append(tabs, actions);
   select(0);
   return { header };
+}
+
+// Full-window view of a rendered diagram: zoom with the toolbar, + / - / 0 / F, Ctrl+wheel or a
+// double-click, and drag to pan. The SVG is resized for real (it is vector, so it stays sharp) and
+// handed back with its original inline size on close.
+function openDiagramDialog({ svg, frame, onClose }) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'md-diagram-dialog';
+  dialog.contentEditable = 'false';
+  dialog.setAttribute('aria-label', tr('Diagram view'));
+
+  const toolbar = document.createElement('div');
+  toolbar.className = 'md-diagram-toolbar';
+  const zoomGroup = document.createElement('div');
+  zoomGroup.className = 'md-diagram-zoom';
+  zoomGroup.setAttribute('role', 'group');
+  zoomGroup.setAttribute('aria-label', tr('Zoom'));
+  const viewport = document.createElement('div');
+  viewport.className = 'md-diagram-viewport';
+
+  const saved = { width: svg.style.width, height: svg.style.height };
+  const natural = naturalSize(svg.viewBox?.baseVal, svg.getAttribute('width'), svg.getAttribute('height'));
+  let scale = 1;
+  let fitted = false; // keep fitting as the window resizes until the user picks a zoom
+
+  const zoomOut = button('zoomOut', 'Zoom out (-)', () => zoomTo(stepZoom(scale, -1)));
+  const zoomIn = button('zoomIn', 'Zoom in (+)', () => zoomTo(stepZoom(scale, 1)));
+  const fit = button('fit', 'Fit to window (F)', () => fitToWindow());
+  const actual = document.createElement('button');
+  actual.type = 'button';
+  actual.className = 'md-block-action md-diagram-zoom-label';
+  actual.title = tr('Actual size (0)');
+  actual.setAttribute('aria-label', tr('Actual size (0)'));
+  actual.addEventListener('click', () => zoomTo(1));
+  const restore = button('collapse', 'Restore diagram', () => dialog.close());
+  restore.autofocus = true;
+  zoomGroup.append(zoomOut, actual, zoomIn, fit);
+  toolbar.append(zoomGroup, restore);
+
+  // Space the diagram may use inside the viewport's padding.
+  function room() {
+    const cs = getComputedStyle(viewport);
+    return {
+      width: viewport.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
+      height: viewport.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom),
+    };
+  }
+
+  // Where the SVG starts inside the scrolled content (centring margins included).
+  function offset() {
+    const v = viewport.getBoundingClientRect();
+    const r = svg.getBoundingClientRect();
+    return { x: r.left - v.left + viewport.scrollLeft, y: r.top - v.top + viewport.scrollTop };
+  }
+
+  function apply(next) {
+    scale = next;
+    svg.style.width = `${natural.width * scale}px`;
+    svg.style.height = `${natural.height * scale}px`;
+    actual.textContent = zoomLabel(scale);
+    zoomOut.disabled = scale <= MIN_ZOOM + 1e-3;
+    zoomIn.disabled = scale >= MAX_ZOOM - 1e-3;
+    viewport.classList.toggle('pannable', viewport.scrollWidth > viewport.clientWidth + 1 || viewport.scrollHeight > viewport.clientHeight + 1);
+  }
+
+  // Zoom keeping the diagram point under (clientX, clientY) in place; default: viewport centre.
+  function zoomTo(next, clientX, clientY) {
+    if (!natural) return;
+    fitted = false;
+    const v = viewport.getBoundingClientRect();
+    const pointX = clientX == null ? viewport.clientWidth / 2 : clientX - v.left;
+    const pointY = clientY == null ? viewport.clientHeight / 2 : clientY - v.top;
+    const before = { scrollLeft: viewport.scrollLeft, scrollTop: viewport.scrollTop, offsetBefore: offset(), from: scale };
+    apply(next);
+    const pos = anchoredScroll({ ...before, pointX, pointY, to: scale, offsetAfter: offset() });
+    viewport.scrollLeft = pos.left;
+    viewport.scrollTop = pos.top;
+  }
+
+  function fitToWindow() {
+    if (!natural) return;
+    apply(fitZoom(natural, room()));
+    fitted = true;
+  }
+
+  viewport.addEventListener(
+    'wheel',
+    (event) => {
+      if (!event.ctrlKey && !event.metaKey) return; // a plain wheel scrolls
+      event.preventDefault(); // and Ctrl+wheel must not zoom the whole window
+      const delta = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+      zoomTo(wheelZoom(scale, delta), event.clientX, event.clientY);
+    },
+    { passive: false },
+  );
+
+  // Double-click: actual size at the pointer, or back to the whole diagram when already there.
+  viewport.addEventListener('dblclick', (event) => {
+    if (!natural) return;
+    if (Math.abs(scale - 1) < 1e-3) fitToWindow();
+    else zoomTo(1, event.clientX, event.clientY);
+  });
+
+  let drag = null;
+  viewport.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !viewport.classList.contains('pannable')) return;
+    event.preventDefault();
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop };
+    viewport.setPointerCapture(event.pointerId);
+    viewport.classList.add('panning');
+  });
+  viewport.addEventListener('pointermove', (event) => {
+    if (!drag || event.pointerId !== drag.id) return;
+    viewport.scrollLeft = drag.left - (event.clientX - drag.x);
+    viewport.scrollTop = drag.top - (event.clientY - drag.y);
+  });
+  const endDrag = (event) => {
+    if (!drag || event.pointerId !== drag.id) return;
+    drag = null;
+    viewport.classList.remove('panning');
+  };
+  viewport.addEventListener('pointerup', endDrag);
+  viewport.addEventListener('pointercancel', endDrag);
+
+  dialog.addEventListener('keydown', (event) => {
+    if (event.altKey || !natural) return;
+    const key = event.key;
+    if (!event.ctrlKey && !event.metaKey && (key === 'f' || key === 'F')) {
+      event.preventDefault();
+      fitToWindow();
+      return;
+    }
+    let next = null;
+    if (key === '+' || key === '=') next = stepZoom(scale, 1);
+    else if (key === '-' || key === '_') next = stepZoom(scale, -1);
+    else if (key === '0') next = 1;
+    if (next == null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    zoomTo(next);
+  });
+
+  const resize = new ResizeObserver(() => {
+    if (!natural) return;
+    if (fitted) fitToWindow();
+    else apply(scale);
+  });
+
+  dialog.addEventListener('mousedown', (event) => event.stopPropagation());
+  dialog.addEventListener('close', () => {
+    resize.disconnect();
+    svg.style.width = saved.width;
+    svg.style.height = saved.height;
+    dialog.remove();
+    onClose();
+  });
+
+  viewport.appendChild(svg);
+  dialog.append(toolbar, viewport);
+  frame.appendChild(dialog);
+  dialog.showModal();
+  if (natural) {
+    // whole diagram on screen, but a small one is not blown up past its real size
+    const start = initialZoom(natural, room());
+    apply(start);
+    fitted = start < 1; // showing the fitted size: keep fitting as the window changes
+    viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
+  } else {
+    actual.textContent = zoomLabel(1);
+    for (const b of [zoomOut, zoomIn, fit, actual]) b.disabled = true;
+  }
+  resize.observe(viewport);
 }
