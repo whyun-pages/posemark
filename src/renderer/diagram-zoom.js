@@ -42,13 +42,10 @@ export function zoomLabel(scale) {
   return `${Math.round(scale * 100)}%`;
 }
 
-// The SVG's own drawing size: its viewBox (Mermaid always writes one), else its width/height
-// attributes when they are plain numbers.
-export function naturalSize(viewBox, widthAttr, heightAttr) {
+// The SVG's own drawing size, from its viewBox (Mermaid always writes one). Without a viewBox,
+// resizing the element would only add blank space around the drawing, so there is no zoom.
+export function naturalSize(viewBox) {
   if (viewBox && viewBox.width > 0 && viewBox.height > 0) return { width: viewBox.width, height: viewBox.height };
-  const w = parseFloat(widthAttr);
-  const h = parseFloat(heightAttr);
-  if (w > 0 && h > 0 && !/%/.test(String(widthAttr)) && !/%/.test(String(heightAttr))) return { width: w, height: h };
   return null;
 }
 

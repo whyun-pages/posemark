@@ -296,6 +296,7 @@ body.hide-sidebar .cm-editor .cm-content { padding: 0 72px; }
 .md-diagram-zoom-label { width: auto; min-width: 52px; padding: 0 6px; font: 12px/1 var(--ui-font); font-variant-numeric: tabular-nums; }
 /* centred while smaller than the window; margins collapse to 0 once it overflows, so it scrolls */
 .md-diagram-viewport { display: flex; flex: 1; min-height: 0; overflow: auto; padding: 8px 24px 24px; user-select: none; }
+.md-diagram-viewport:focus { outline: none; }
 .md-diagram-viewport.pannable { cursor: grab; }
 .md-diagram-viewport.panning { cursor: grabbing; }
 .md-diagram-viewport > svg { display: block; flex: none; margin: auto; max-width: none !important; max-height: none !important; }

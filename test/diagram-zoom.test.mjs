@@ -57,12 +57,11 @@ test('fit uses the tighter side; opening never enlarges a small diagram', () => 
   assert.equal(fitZoom({ width: 0, height: 10 }, room), 1);
 });
 
-test('natural size comes from the viewBox, else from plain width/height attributes', () => {
-  assert.deepEqual(naturalSize({ width: 812, height: 410 }, '100%', null), { width: 812, height: 410 });
-  assert.deepEqual(naturalSize({ width: 0, height: 0 }, '640', '360'), { width: 640, height: 360 });
-  assert.deepEqual(naturalSize(null, '640px', '360px'), { width: 640, height: 360 });
-  assert.equal(naturalSize(null, '100%', '360'), null);
-  assert.equal(naturalSize(undefined, null, null), null);
+test('natural size comes from the viewBox only', () => {
+  assert.deepEqual(naturalSize({ width: 812, height: 410 }), { width: 812, height: 410 });
+  // no viewBox (SVGAnimatedRect reports 0×0): resizing would not scale the drawing
+  assert.equal(naturalSize({ width: 0, height: 0 }), null);
+  assert.equal(naturalSize(undefined), null);
 });
 
 test('zooming keeps the point under the pointer still', () => {

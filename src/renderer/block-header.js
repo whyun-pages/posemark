@@ -156,11 +156,12 @@ function openDiagramDialog({ svg, frame, onClose }) {
   zoomGroup.setAttribute('aria-label', tr('Zoom'));
   const viewport = document.createElement('div');
   viewport.className = 'md-diagram-viewport';
+  viewport.tabIndex = -1; // keeps keyboard focus inside the dialog when a button gets disabled
 
   const saved = { width: svg.style.width, height: svg.style.height };
-  const natural = naturalSize(svg.viewBox?.baseVal, svg.getAttribute('width'), svg.getAttribute('height'));
+  const natural = naturalSize(svg.viewBox?.baseVal);
   let scale = 1;
-  let fitted = false; // keep fitting as the window resizes until the user picks a zoom
+  let follow = null; // fitting rule re-applied as the window resizes, until the user picks a zoom
 
   const zoomOut = button('zoomOut', 'Zoom out (-)', () => zoomTo(stepZoom(scale, -1)));
   const zoomIn = button('zoomIn', 'Zoom in (+)', () => zoomTo(stepZoom(scale, 1)));
@@ -199,13 +200,14 @@ function openDiagramDialog({ svg, frame, onClose }) {
     actual.textContent = zoomLabel(scale);
     zoomOut.disabled = scale <= MIN_ZOOM + 1e-3;
     zoomIn.disabled = scale >= MAX_ZOOM - 1e-3;
+    if (document.activeElement?.disabled) viewport.focus({ preventScroll: true });
     viewport.classList.toggle('pannable', viewport.scrollWidth > viewport.clientWidth + 1 || viewport.scrollHeight > viewport.clientHeight + 1);
   }
 
   // Zoom keeping the diagram point under (clientX, clientY) in place; default: viewport centre.
   function zoomTo(next, clientX, clientY) {
     if (!natural) return;
-    fitted = false;
+    follow = null;
     const v = viewport.getBoundingClientRect();
     const pointX = clientX == null ? viewport.clientWidth / 2 : clientX - v.left;
     const pointY = clientY == null ? viewport.clientHeight / 2 : clientY - v.top;
@@ -216,10 +218,11 @@ function openDiagramDialog({ svg, frame, onClose }) {
     viewport.scrollTop = pos.top;
   }
 
-  function fitToWindow() {
+  // `rule` is fitZoom (the whole diagram, any size) or initialZoom (the same, capped at 100%).
+  function fitToWindow(rule = fitZoom) {
     if (!natural) return;
-    apply(fitZoom(natural, room()));
-    fitted = true;
+    apply(rule(natural, room()));
+    follow = rule;
   }
 
   viewport.addEventListener(
@@ -281,7 +284,7 @@ function openDiagramDialog({ svg, frame, onClose }) {
 
   const resize = new ResizeObserver(() => {
     if (!natural) return;
-    if (fitted) fitToWindow();
+    if (follow) fitToWindow(follow);
     else apply(scale);
   });
 
@@ -300,9 +303,7 @@ function openDiagramDialog({ svg, frame, onClose }) {
   dialog.showModal();
   if (natural) {
     // whole diagram on screen, but a small one is not blown up past its real size
-    const start = initialZoom(natural, room());
-    apply(start);
-    fitted = start < 1; // showing the fitted size: keep fitting as the window changes
+    fitToWindow(initialZoom);
     viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
   } else {
     actual.textContent = zoomLabel(1);
