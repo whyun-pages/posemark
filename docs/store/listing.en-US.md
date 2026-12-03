@@ -10,7 +10,7 @@ confirmed in current docs and should be re-checked against the live Partner Cent
 | Product name | must match a reserved name | `Posemark` |
 | Description | required, ≤ 10,000 chars, plain text, no HTML / code / URLs | 4,714 |
 | Short description | optional, ≤ 1,000 chars (only the first ~270 shown in some views) | 195 |
-| What's new in this version | ≤ 1,500 chars — leave blank on the first submission | 0.4.3 update text |
+| What's new in this version | ≤ 1,500 chars — leave blank on the first submission | 0.4.4 update text |
 | Product features | up to 20 items, ≤ 200 chars each, no own bullets | 20 items, longest 121 |
 | Search terms | up to 7 terms, ≤ 30 chars each; not shown to users; avoid competitor brand names and words like "free"/"best" | 7, longest 21 |
 | Screenshot captions | ≤ 200 chars each, up to 10 desktop screenshots | 7 screenshots and captions carried forward from 0.4.0, see `update-0.4.0.md` |
@@ -121,12 +121,12 @@ markdown to pdf
 
 ## What's new in this version
 
-Text for the 0.4.3 update.
+Text for the 0.4.4 update.
 
 ```
-Typing three backticks at the start of a line now starts a code block with its closing fence already in place, including inside quotes and lists. Previously it could leave stray backticks behind, so the code block never closed.
+The expanded Mermaid diagram view now zooms and pans. Use the toolbar to zoom in, zoom out, show the actual size or fit the window, hold Ctrl and scroll, or press +, -, 0 or F. Drag to move around a diagram larger than the window. Diagrams are drawn as vectors, so they stay sharp at any zoom.
 
-Fixed an issue where selected text inside a code block was not highlighted.
+An expanded diagram now opens showing the whole diagram, and small diagrams are no longer stretched to fill the window.
 ```
 
 ## Copyright and trademark info
