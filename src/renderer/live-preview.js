@@ -351,6 +351,9 @@ function buildInner(state) {
 
   for (const b of blocks) {
     const isActive = [...active].some((n) => n >= b.start && n <= b.end);
+    // a table being typed: while the caret is on its delimiter row and there is no body row
+    // yet, the row stays plain text so it can be finished (`| -` already parses as a table)
+    if (isActive && b.type === 'table' && b.end === b.start + 1 && [...active].every((n) => n === b.end)) continue;
     if (isActive && b.type === 'table') {
       // a table opens as an editable grid instead of raw pipes
       pushReplace(b.from, b.to, Decoration.replace({ widget: new EditableTableWidget(b), block: true }));

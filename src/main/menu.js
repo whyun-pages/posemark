@@ -87,7 +87,7 @@ function buildMenu(opts) {
             item('Copy for WeChat', 'export:copyWeChat', 'CmdOrCtrl+Alt+C'),
             item('Export Settings…', 'export:settings'),
             { type: 'separator' },
-            item('Print…', 'export:print', 'CmdOrCtrl+P'),
+            item('Print…', 'export:print', 'CmdOrCtrl+Alt+P'),
           ],
         },
         { type: 'separator' },

@@ -71,9 +71,10 @@ const cases = [
     name: 'Enter on an empty last item ends the list (text typed next is a new paragraph)',
     doc: '- apple\n- ‸',
     steps: [['key', 'Enter'], ['type', 'after']],
-    check: (t) => !/^- apple\nafter$/.test(t.doc) && /\nafter$/.test(t.doc) && !/- after/.test(t.doc),
-    expected: '- apple\n\nafter (a paragraph after the list)',
+    expect: '- apple\n\nafter‸',
   },
+  { id: 'list-enter-empty-ordered', area: 'list', name: 'Enter on an empty last ordered item ends the list', doc: '1. one\n2. ‸', steps: [['key', 'Enter']], expect: '1. one\n\n‸' },
+  { id: 'list-enter-empty-nested', area: 'list', name: 'Enter on an empty nested item lifts it one level', doc: '- a\n  - ‸', steps: [['key', 'Enter']], expect: '- a\n- ‸' },
   { id: 'list-enter-ordered', area: 'list', name: 'Enter continues an ordered list', doc: '1. one‸', steps: [['key', 'Enter']], expect: '1. one\n2. ‸' },
   { id: 'list-enter-renumber', area: 'list', name: 'Enter in the middle of an ordered list renumbers the rest', doc: '1. one‸\n2. two', steps: [['key', 'Enter']], expect: '1. one\n2. ‸\n3. two' },
   { id: 'list-enter-task', area: 'list', name: 'Enter continues a task list with an unchecked box', doc: '- [x] done‸', steps: [['key', 'Enter']], expect: '- [x] done\n- [ ] ‸' },
@@ -93,9 +94,11 @@ const cases = [
     name: 'Tab nests an ordered item (needs at least 3 spaces to nest under "1. ")',
     doc: '1. a\n2. ‸b',
     steps: [['key', 'Tab']],
-    check: (t) => /^1\. a\n {3,4}\d\. ‸b$/.test(t.text),
-    expected: '1. a\n   1. ‸b (nested)',
+    expect: '1. a\n   1. ‸b',
   },
+  { id: 'list-tab-ordered-next', area: 'list', name: 'Tab under an existing child continues its numbering', doc: '1. a\n   1. x\n2. ‸b', steps: [['key', 'Tab']], expect: '1. a\n   1. x\n   2. ‸b' },
+  { id: 'list-tab-children', area: 'list', name: 'Tab moves the item’s own children along with it', doc: '- a\n- ‸b\n  - c', steps: [['key', 'Tab']], expect: '- a\n  - ‸b\n    - c' },
+  { id: 'list-shift-tab-ordered', area: 'list', name: 'Shift+Tab lifts a nested ordered item and numbers it after its parent', doc: '1. a\n   1. ‸b', steps: [['key', 'Shift+Tab']], expect: '1. a\n2. ‸b' },
   { id: 'list-shift-tab', area: 'list', name: 'Shift+Tab lifts a nested item back out', doc: '- a\n  - ‸b', steps: [['key', 'Shift+Tab']], expect: '- a\n- ‸b' },
   { id: 'list-backspace-marker', area: 'list', name: 'Backspace at the start of an item removes the marker', doc: '- ‸a', steps: [['key', 'Backspace']], expect: '‸a' },
   {
@@ -106,6 +109,7 @@ const cases = [
     steps: [['run', 'para:ol']],
     expectDoc: 'Intro\n\n1. apple\n2. pear',
   },
+  { id: 'list-menu-ordered-continue', area: 'list', name: 'Ordered List right under an ordered item carries on its numbering', doc: '1. one\n⟦two⟧', steps: [['run', 'para:ol']], expectDoc: '1. one\n2. two' },
 
   // quotes -----------------------------------------------------------------
   { id: 'quote-enter', area: 'quote', name: 'Enter continues a quote', doc: '> quote‸', steps: [['key', 'Enter']], expect: '> quote\n> ‸' },
@@ -115,8 +119,7 @@ const cases = [
     name: 'Enter on an empty quote line ends the quote',
     doc: '> quote\n> ‸',
     steps: [['key', 'Enter'], ['type', 'after']],
-    check: (t) => /\nafter$/.test(t.doc) && !/> ?after/.test(t.doc) && !/^> quote\nafter$/.test(t.doc),
-    expected: '> quote\n\nafter (a paragraph after the quote)',
+    expect: '> quote\n\nafter‸',
   },
 
   // headings ---------------------------------------------------------------
@@ -129,18 +132,21 @@ const cases = [
   {
     id: 'heading-step-down-paragraph',
     area: 'heading',
-    name: 'Decrease Heading Level on a plain paragraph does not make it the biggest heading',
+    name: 'Decrease Heading Level on a plain paragraph leaves it alone',
     doc: 'Just text‸',
     steps: [['run', 'para:headingDown']],
-    check: (t) => t.doc !== '# Just text',
-    expected: 'not "# Just text" (unchanged, or the smallest heading)',
+    expectDoc: 'Just text',
   },
+  { id: 'heading-step-up-paragraph', area: 'heading', name: 'Increase Heading Level on a paragraph makes the smallest heading', doc: 'Just text‸', steps: [['run', 'para:headingUp']], expectDoc: '###### Just text' },
+  { id: 'heading-step-down-h6', area: 'heading', name: 'Decrease Heading Level on an H6 makes it a paragraph', doc: '###### Ti‸tle', steps: [['run', 'para:headingDown']], expectDoc: 'Title' },
 
   // inline formatting ------------------------------------------------------
   { id: 'fmt-bold-selection', area: 'format', name: 'Bold wraps the selection', doc: 'say ⟦hi⟧', steps: [['run', 'fmt:bold']], expectDoc: 'say **hi**' },
   { id: 'fmt-bold-toggle-off', area: 'format', name: 'Bold again on the bolded word removes it', doc: 'say ⟦hi⟧', steps: [['run', 'fmt:bold'], ['run', 'fmt:bold']], expectDoc: 'say hi' },
   { id: 'fmt-bold-empty', area: 'format', name: 'Bold with no selection leaves the caret between the markers', doc: 'x ‸', steps: [['run', 'fmt:bold']], expect: 'x **‸**' },
   { id: 'fmt-code-toggle-off', area: 'format', name: 'Inline code again on the same word removes it', doc: 'a ⟦b⟧', steps: [['run', 'fmt:code'], ['run', 'fmt:code']], expectDoc: 'a b' },
+  { id: 'fmt-italic-in-bold', area: 'format', name: 'Italic on a bold word adds italic instead of taking a * from the bold', doc: 'say **⟦hi⟧**', steps: [['run', 'fmt:italic']], expectDoc: 'say ***hi***' },
+  { id: 'fmt-italic-off-bold-italic', area: 'format', name: 'Italic on a bold italic word leaves it bold', doc: 'say ***⟦hi⟧***', steps: [['run', 'fmt:italic']], expectDoc: 'say **hi**' },
   { id: 'fmt-link', area: 'format', name: 'Hyperlink wraps the selected text', doc: 'see ⟦docs⟧', steps: [['run', 'fmt:link']], expectDoc: 'see [docs](https://)' },
 
   // typing with auto pairing -----------------------------------------------
@@ -151,11 +157,16 @@ const cases = [
   { id: 'pair-bold-cjk', area: 'typing', name: 'Typing **重点** right after Chinese text', doc: '这是‸', steps: [['type', '**重点**']], expect: '这是**重点**‸' },
   { id: 'pair-italic-cjk', area: 'typing', name: 'Typing *斜体* right after Chinese text', doc: '中文‸', steps: [['type', '*斜体*']], expect: '中文*斜体*‸' },
   { id: 'pair-code-inline', area: 'typing', name: 'Typing `code` gives one pair of backticks', doc: 'x ‸', steps: [['type', '`c`']], expect: 'x `c`‸' },
+  { id: 'pair-bold-open', area: 'typing', name: 'Typing ** after a space still opens a bold pair', doc: 'a ‸', steps: [['type', '**']], expect: 'a **‸**' },
+  { id: 'pair-bold-punct', area: 'typing', name: 'Closing ** after punctuation steps over the pair', doc: 'a ‸', steps: [['type', '**注意！**']], expect: 'a **注意！**‸' },
+  { id: 'pair-bold-twice', area: 'typing', name: 'Two bold words in a row', doc: '‸', steps: [['type', '**a** and **b**']], expect: '**a** and **b**‸' },
 
   // smart typography -------------------------------------------------------
   { id: 'smart-table-rule', area: 'typing', name: 'Typing a table delimiter row keeps the dashes', doc: '| a | b |\n‸', steps: [['type', '| --- | --- |']], expect: '| a | b |\n| --- | --- |‸' },
   { id: 'smart-html-comment', area: 'typing', name: 'Typing an HTML comment keeps <!-- -->', doc: '‸', steps: [['type', '<!-- note -->']], expect: '<!-- note -->‸' },
   { id: 'smart-quotes-cjk', area: 'typing', name: 'Quotes typed after Chinese text open and close correctly', doc: '他说‸', steps: [['type', '"好"']], expect: '他说“好”‸' },
+  { id: 'smart-quotes-cjk-colon', area: 'typing', name: 'Quotes after a Chinese colon open', doc: '他说：‸', steps: [['type', '"好"。']], expect: '他说：“好”。‸' },
+  { id: 'smart-dash', area: 'typing', name: '-- between words still becomes an em dash', doc: 'a‸', steps: [['type', '--b']], expect: 'a—b‸' },
   { id: 'smart-quotes-ascii', area: 'typing', name: 'Quotes typed after a space open and close correctly', doc: 'say ‸', steps: [['type', '"hi"']], expect: 'say “hi”‸' },
 
   // code blocks ------------------------------------------------------------
@@ -276,21 +287,6 @@ const cases = [
 
 // Bugs found by this suite and not fixed yet. id -> what goes wrong.
 const KNOWN = {
-  'list-enter-empty-ends': 'the first Enter turns the list loose and adds another "- "; it takes a second Enter to leave the list',
-  'quote-enter-empty-ends': 'Enter on an empty "> " line adds another ">" line instead of ending the quote',
-  'list-tab-ordered': 'Tab indents by 2 spaces, which is not enough to nest under "1. ", so the item stays at the same level',
-  'list-menu-ordered-numbering': 'toggleList numbers items with the document line number instead of counting from 1',
-  'heading-step-down-paragraph': 'stepHeading turns any non-heading line into "# " whatever the direction',
-  'fmt-bold-toggle-off': 'the command leaves the inner text selected, and toggling only unwraps when the markers are inside the selection',
-  'fmt-code-toggle-off': 'same as fmt-bold-toggle-off',
-  'pair-bold-ascii': 'the closing "**": the second "*" hits the "*|*" → "**|**" rule and adds another pair',
-  'pair-bold-line-start': 'same as pair-bold-ascii',
-  'pair-bold-cjk': 'no pair is opened after a CJK letter, but the closing "**" still opens one',
-  'pair-code-inline': 'inside `…` inCodeAt() is true, so the closing backtick is inserted instead of stepping over',
-  'smart-table-rule': '"--" becomes an em dash anywhere but at the line start, so "| --- |" turns into "| —- |"',
-  'smart-html-comment': 'same rule: "<!--" becomes "<!—"',
-  'smart-quotes-cjk': 'a quote after a CJK letter is taken as closing, so the opening quote is ”',
-  'table-header-only': 'scanBlocks assumes a body row: end = ln + 2 reads past the last line and live preview throws',
 };
 
 // ---------------------------------------------------------------------------

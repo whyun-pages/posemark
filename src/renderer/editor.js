@@ -1,5 +1,5 @@
 // CodeMirror 6 editor setup, Typora-ish commands and editor-level state.
-import { EditorState, Compartment, EditorSelection } from '@codemirror/state';
+import { EditorState, Compartment, EditorSelection, Prec } from '@codemirror/state';
 import {
   EditorView,
   ViewPlugin,
@@ -12,7 +12,7 @@ import {
 } from '@codemirror/view';
 import { RangeSetBuilder } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { markdown, markdownLanguage, insertNewlineContinueMarkupCommand, deleteMarkupBackward } from '@codemirror/lang-markdown';
 import { javascript } from '@codemirror/lang-javascript';
 import { python } from '@codemirror/lang-python';
 import { json } from '@codemirror/lang-json';
@@ -154,6 +154,8 @@ export const sourceMode = new Compartment();
 // smart typography: -- -> em dash, ... -> ellipsis, straight quotes -> curly
 // ---------------------------------------------------------------------------
 const WORD = /[\p{L}\p{N}]/u;
+// CJK letters and full-width punctuation
+const CJK = /[\u2e80-\u2fff\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/;
 
 export { inCodeAt };
 
@@ -180,8 +182,17 @@ export const smartTypography = EditorView.inputHandler.of((view, from, to, text)
     // keep `---` usable as front matter / horizontal rule: never convert at line start
     const beforePair = from > 1 ? doc.sliceString(from - 2, from - 1) : '';
     if (beforePair === '-' || from - 1 <= line.from) return false;
+    const before = line.text.slice(0, from - line.from);
+    // a table delimiter row (`| --- | :--: |`) or an HTML comment (`<!--`, `-->`)
+    if (/^[\s|:-]*$/.test(before) && /[|:]/.test(before)) return false;
+    if (before.lastIndexOf('<!-') > before.lastIndexOf('-->')) return false;
     start = from - 1;
     replacement = '\u2014';
+  } else if ((text === '"' || text === "'") && CJK.test(prev1)) {
+    // Chinese puts no space before an opening quote: open one unless one is already open on the line
+    const [open, close] = text === '"' ? ['\u201c', '\u201d'] : ['\u2018', '\u2019'];
+    const before = line.text.slice(0, from - line.from);
+    replacement = before.split(open).length > before.split(close).length ? close : open;
   } else if (text === "'") {
     replacement = WORD.test(prev1) ? '\u2019' : WORD.test(next1) ? '\u2018' : '\u2019';
   } else if (text === '"') {
@@ -209,6 +220,22 @@ const WRAP_ONLY = new Set(['~', '=', '^']);
 const CLOSERS = new Set(Object.values(BRACKETS));
 // characters a pair may be typed in front of without looking like it splits a word
 const AFTER_OK = /[\s)\]}>.,;:!?'"、。，：；！？）》」]/;
+
+// characters a just-opened pair of markers may follow
+const OPEN_OK = /[\s([{<"'\u201c\u2018\uff08\u3010\u300a\u300c\u300e]/;
+
+// how many `ch` there are in a row from `pos` going backwards (dir -1) or forwards (dir 1)
+function markerRun(doc, pos, dir, ch) {
+  let n = 0;
+  while (dir < 0 ? pos - n > 0 && doc.sliceString(pos - n - 1, pos - n) === ch : doc.sliceString(pos + n, pos + n + 1) === ch) n++;
+  return n;
+}
+
+// Is `pos` right before the closing backtick run of an inline code span?
+function closesInlineCode(state, pos) {
+  const node = syntaxTree(state).resolveInner(pos, 1);
+  return node.name === 'CodeMark' && node.from === pos && node.parent?.name === 'InlineCode' && node.from > node.parent.from;
+}
 
 function pairFor(text) {
   if (text in BRACKETS) return ctx.config.autoPairBrackets === false ? null : BRACKETS[text];
@@ -269,12 +296,24 @@ export const autoPair = EditorView.inputHandler.of((view, from, to, text) => {
         return true;
       }
     }
+    // the closing backtick of an inline code span: step over the one already there
+    if (text === '`' && next === '`' && closesInlineCode(state, from)) {
+      view.dispatch({ selection: { anchor: to + 1 }, userEvent: 'input.type', scrollIntoView: true });
+      return true;
+    }
     if (inCodeAt(state, from)) return false;
     if (text === '$' && ctx.config.inlineMath === false) return false;
-    // `*|*` + `*` -> `**|**` (second marker of a bold pair)
+    // `*|*` + `*` -> `**|**` (second marker of a bold pair). Only for a pair just opened, with
+    // as many markers on each side and nothing but space or an opening bracket before them:
+    // `**bold*|*` is the closing pair being typed, which steps over below.
     if (prev === text && next === text) {
-      view.dispatch({ changes: { from, insert: text + text }, selection: { anchor: from + 1 }, userEvent: 'input.type' });
-      return true;
+      const runBefore = markerRun(doc, from, -1, text);
+      const runAfter = markerRun(doc, to, 1, text);
+      const lead = from - runBefore > 0 ? doc.sliceString(from - runBefore - 1, from - runBefore) : '';
+      if (runBefore === runAfter && (!lead || OPEN_OK.test(lead))) {
+        view.dispatch({ changes: { from, insert: text + text }, selection: { anchor: from + 1 }, userEvent: 'input.type' });
+        return true;
+      }
     }
   } else if (text === '"' || text === "'") {
     if (ctx.config.smartTypography !== false) return false; // curly quotes take over
@@ -285,7 +324,9 @@ export const autoPair = EditorView.inputHandler.of((view, from, to, text) => {
     view.dispatch({ selection: { anchor: to + 1 }, userEvent: 'input.type', scrollIntoView: true });
     return true;
   }
-  if (isMd && WORD.test(prev)) return false;
+  // no pair after a letter (`a*b`, 中文*斜体*), nor for the second marker of a run that was
+  // not paired (`这是**`: the first `*` followed a letter)
+  if (isMd && (WORD.test(prev) || prev === text)) return false;
   if (next && !AFTER_OK.test(next)) return false;
 
   view.dispatch({
@@ -311,6 +352,119 @@ function deleteEmptyPair(view) {
 
 export const autoPairKeymap = keymap.of([{ key: 'Backspace', run: deleteEmptyPair }]);
 
+// ---------------------------------------------------------------------------
+// lists and quotes: Enter and Tab the way Typora does them
+// ---------------------------------------------------------------------------
+const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])(\s+)/;
+const indentOf = (text) => /^\s*/.exec(text)[0].length;
+
+// Enter on an empty top-level list item or quote line, right under its content, ends the
+// block at once: the marker goes and the caret lands on a new paragraph after a blank line
+// (CodeMirror would first make the list loose, or add another `>` line).
+function exitEmptyBlock(view) {
+  const { state } = view;
+  const r = state.selection.main;
+  if (state.selection.ranges.length > 1 || !r.empty) return false;
+  const line = state.doc.lineAt(r.from);
+  if (r.from !== line.to || line.number === 1 || inCodeAt(state, r.from)) return false;
+  const isItem = /^([-*+]|\d+[.)])( +\[[ xX]\])? *$/.test(line.text) && line.text.length > 0;
+  const isQuote = /^> *$/.test(line.text);
+  if (!isItem && !isQuote) return false;
+  if (!state.doc.line(line.number - 1).text.trim()) return false;
+  if (isItem && line.number < state.doc.lines && LIST_ITEM.test(state.doc.line(line.number + 1).text)) return false;
+  view.dispatch({
+    changes: { from: line.from, to: line.to, insert: state.lineBreak },
+    selection: { anchor: line.from + state.lineBreak.length },
+    userEvent: 'input',
+    scrollIntoView: true,
+  });
+  return true;
+}
+
+// Move the item on the caret's line (with the lines that belong to it) to `indent`, renumbering
+// an ordered marker to `number`.
+function moveListItem(view, line, m, indent, number) {
+  const { state } = view;
+  const delta = indent - m[1].length;
+  const changes = [{ from: line.from, to: line.from + m[1].length, insert: ' '.repeat(indent) }];
+  if (number != null && /\d/.test(m[2])) {
+    const at = line.from + m[1].length;
+    changes.push({ from: at, to: at + m[2].length - 1, insert: String(number) });
+  }
+  for (let n = line.number + 1; n <= state.doc.lines; n++) {
+    const l = state.doc.line(n);
+    if (!l.text.trim()) continue;
+    const ind = indentOf(l.text);
+    if (ind <= m[1].length) break;
+    if (delta > 0) changes.push({ from: l.from, insert: ' '.repeat(delta) });
+    else changes.push({ from: l.from, to: l.from + Math.min(-delta, ind) });
+  }
+  view.dispatch({ changes, userEvent: 'input.indent', scrollIntoView: true });
+  return true;
+}
+
+function listItemAtCaret(state) {
+  const r = state.selection.main;
+  if (state.selection.ranges.length > 1) return null;
+  const line = state.doc.lineAt(r.from);
+  if (state.doc.lineAt(r.to).number !== line.number || inCodeAt(state, r.from)) return null;
+  const m = LIST_ITEM.exec(line.text);
+  return m ? { line, m } : null;
+}
+
+// Tab nests the item under the one above it, as deep as that item's text starts
+// (3 spaces under `1. `, 2 under `- `); the first item of a list has nothing to nest under.
+function nestListItem(view) {
+  const { state } = view;
+  const at = listItemAtCaret(state);
+  if (!at) return false;
+  const indent = at.m[1].length;
+  // the nearest item seen at each deeper indent: the item becomes the next one after it
+  const nearest = new Map();
+  for (let n = at.line.number - 1; n >= 1; n--) {
+    const text = state.doc.line(n).text;
+    if (!text.trim()) continue;
+    const p = LIST_ITEM.exec(text);
+    const ind = indentOf(text);
+    if (p && ind === indent) {
+      const target = ind + p[2].length + p[3].length;
+      const prev = nearest.get(target);
+      return moveListItem(view, at.line, at.m, target, prev != null && !Number.isNaN(prev) ? prev + 1 : 1);
+    }
+    if (ind < indent || (!p && ind === indent)) return false;
+    if (p && !nearest.has(ind)) nearest.set(ind, parseInt(p[2], 10));
+  }
+  return false;
+}
+
+// Shift+Tab lifts a nested item to its parent's level.
+function liftListItem(view) {
+  const { state } = view;
+  const at = listItemAtCaret(state);
+  if (!at) return false;
+  const indent = at.m[1].length;
+  if (!indent) return false;
+  for (let n = at.line.number - 1; n >= 1; n--) {
+    const text = state.doc.line(n).text;
+    if (!text.trim()) continue;
+    const ind = indentOf(text);
+    if (ind >= indent) continue;
+    const p = LIST_ITEM.exec(text);
+    if (!p) return false;
+    return moveListItem(view, at.line, at.m, ind, /\d/.test(p[2]) ? parseInt(p[2], 10) + 1 : null);
+  }
+  return false;
+}
+
+const markdownKeys = Prec.high(
+  keymap.of([
+    { key: 'Enter', run: (view) => exitEmptyBlock(view) || insertNewlineContinueMarkupCommand({ nonTightLists: false })(view) },
+    { key: 'Backspace', run: deleteMarkupBackward },
+    { key: 'Tab', run: nestListItem },
+    { key: 'Shift-Tab', run: liftListItem },
+  ]),
+);
+
 export function createEditor({ parent, doc = '', onChange, onCursor, onScroll }) {
   const state = EditorState.create({
     doc,
@@ -320,7 +474,8 @@ export function createEditor({ parent, doc = '', onChange, onCursor, onScroll })
       dropCursor(),
       EditorView.lineWrapping,
       placeholder('Start writing… Markdown syntax is rendered as you type.'),
-      markdown({ base: markdownLanguage, addKeymap: true, codeLanguages: CODE_LANGS }),
+      markdown({ base: markdownLanguage, addKeymap: false, codeLanguages: CODE_LANGS }),
+      markdownKeys,
       syntaxHighlighting(mdHighlight),
       search({ top: true }),
       autoPairKeymap,
@@ -390,13 +545,29 @@ function applyLineChanger(view, changer) {
   return changes.length > 0;
 }
 
+// Are `before`/`after` right outside the range, as whole markers? For a marker of one repeated
+// character the runs on both sides must match it: `*` italic is not taken out of `**bold**`,
+// but `***both***` counts as bold and italic.
+function markersAround(state, range, before, after) {
+  if (before !== after || !before || /[^*_~=`$^]/.test(before) || new Set(before).size !== 1) return false;
+  const ch = before[0];
+  const left = markerRun(state.doc, range.from, -1, ch);
+  const right = markerRun(state.doc, range.to, 1, ch);
+  if (left !== right) return false;
+  return left === before.length || ((ch === '*' || ch === '_') && left === 3);
+}
+
 function wrapSelection(view, before, after = before, { placeholder: ph } = {}) {
   const { state } = view;
   const changes = [];
   const ranges = [];
   for (const range of state.selection.ranges) {
     const sel = state.sliceDoc(range.from, range.to);
-    if (sel.startsWith(before) && sel.endsWith(after) && sel.length >= before.length + after.length) {
+    if (markersAround(state, range, before, after)) {
+      // the markers sit just outside the selection (where the command left it): unwrap
+      changes.push({ from: range.from - before.length, to: range.from }, { from: range.to, to: range.to + after.length });
+      ranges.push(EditorSelection.range(range.from - before.length, range.to - before.length));
+    } else if (sel.startsWith(before) && sel.endsWith(after) && sel.length >= before.length + after.length) {
       const inner = sel.slice(before.length, sel.length - after.length);
       changes.push({ from: range.from, to: range.to, insert: inner });
       ranges.push(EditorSelection.range(range.from, range.from + inner.length));
@@ -443,12 +614,14 @@ export function setHeading(view, level) {
   });
 }
 
+// delta -1 raises the level (H2 → H1; a paragraph becomes H6), +1 lowers it (H6 → paragraph)
 export function stepHeading(view, delta) {
   applyLineChanger(view, (text) => {
     const m = /^(\s*)(#{1,6})\s+(.*)$/.exec(text);
-    if (!m) return `${'#'.repeat(Math.max(1, Math.min(6, 1)))} ${text}`;
-    const level = Math.max(1, Math.min(6, m[2].length + delta));
-    return `${m[1]}${'#'.repeat(level)} ${m[3]}`;
+    if (!m) return delta < 0 && text.trim() ? `###### ${text.replace(/^\s+/, '')}` : null;
+    const level = m[2].length + delta;
+    if (level > 6) return m[3];
+    return `${m[1]}${'#'.repeat(Math.max(1, level))} ${m[3]}`;
   });
 }
 
@@ -494,7 +667,12 @@ export function insertAlert(view, type = 'note') {
 
 export function toggleList(view, marker) {
   const isOrdered = marker !== '- ';
-  applyLineChanger(view, (text, n) => {
+  // number from 1, or carry on from an ordered item right above the selection
+  const above = view.state.doc.lineAt(view.state.selection.main.from).number - 1;
+  const prevItem = above >= 1 ? /^\s*(\d+)[.)]\s/.exec(view.state.doc.line(above).text) : null;
+  let n = prevItem ? Number(prevItem[1]) : 0;
+  applyLineChanger(view, (text) => {
+    n++;
     const existing = /^(\s*)([-*+]|\d+[.)])\s+/.exec(text);
     const body = existing ? text.slice(existing[0].length) : text;
     if (existing && (isOrdered ? /\d/.test(existing[2]) : /[-*+]/.test(existing[2]))) {

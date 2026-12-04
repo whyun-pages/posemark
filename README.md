@@ -414,7 +414,7 @@ types real keystrokes into the editor (that is how the smart-typography input ha
 | Sidebar / Outline / Search / Files / File list | `Ctrl+Shift+L` / `Ctrl+Shift+1` / `Ctrl+Shift+2` / `Ctrl+Shift+3` / `Ctrl+Shift+4` |
 | Word count panel | `Ctrl+Shift+W` |
 | Find in folder / Paste as plain text | `Ctrl+Shift+F` / `Ctrl+Shift+V` |
-| Export PDF / Print | `Ctrl+P` |
+| Print | `Ctrl+Alt+P` |
 | Export with Previous | `Ctrl+Alt+E` |
 | Copy for WeChat | `Ctrl+Alt+C` |
 | Rename / Duplicate / Move to trash / Undo file operation (file tree) | `F2` / `Ctrl+D` / `Del` / `Ctrl+Z` |

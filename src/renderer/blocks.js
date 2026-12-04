@@ -164,7 +164,11 @@ export function scanBlocks(doc) {
     }
 
     // GFM table
-    if (text.includes('|') && ln < n && TABLE_DELIM_RE.test(doc.line(ln + 1).text) && doc.line(ln + 1).text.includes('-')) {      let end = ln + 2;
+    if (text.includes('|') && ln < n && TABLE_DELIM_RE.test(doc.line(ln + 1).text) && doc.line(ln + 1).text.includes('-')) {
+      // The first body row needs no pipe (as in markdown-it); a table that is only a header
+      // and its delimiter row, the last lines of the document for example, ends there.
+      let end = ln + 1;
+      if (end < n && doc.line(end + 1).text.trim()) end++;
       while (end < n && doc.line(end + 1).text.includes('|') && doc.line(end + 1).text.trim()) end++;
       pushTable(ln, end);
       ln = end + 1;
