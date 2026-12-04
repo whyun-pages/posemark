@@ -543,6 +543,19 @@ export class EditableTableWidget extends WidgetType {
       focusCell(nr, nc, true);
     };
 
+    // Enter: the cell below in the same column. The last row gets a new row under it; Enter on
+    // an empty last row drops it and leaves the table (twice at the end, like a list).
+    const down = (r, c) => {
+      if (r + 1 < model.rows.length) return focusCell(r + 1, c, true);
+      if (r >= 0 && model.rows[r].every((x) => !String(x).trim())) {
+        if (model.rows.length > 1) model.rows.pop();
+        return exitTable(false);
+      }
+      addRow();
+      commit();
+      focusCell(model.rows.length - 1, c, true);
+    };
+
     // ---- cells ------------------------------------------------------------
     const inlineHtml = (raw) => {
       const s = (raw || '').trim();
@@ -574,7 +587,7 @@ export class EditableTableWidget extends WidgetType {
       cell.dataset.c = String(c);
       cell.contentEditable = 'true';
       cell.spellcheck = false;
-      const raw = () => (header ? model.header : model.rows[r])[c] ?? '';
+      const raw = () => ((header ? model.header : model.rows[r]) || [])[c] ?? '';
       // idle cells show their inline Markdown rendered; focusing a cell shows the source
       cell.innerHTML = inlineHtml(raw());
       if (model.aligns[c]) cell.style.textAlign = model.aligns[c];
@@ -645,7 +658,7 @@ export class EditableTableWidget extends WidgetType {
             return;
           }
           commit();
-          step(r, c, true);
+          down(r, c);
         } else if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
