@@ -9,7 +9,7 @@ import { ctx, resolveSrc, parseImageTag } from './paths.js';
 import { diagramSource } from './diagrams.js';
 import { renderTex, prepareTex } from './math.js';
 import { tr } from './i18n.js';
-import { createBlockHeader, createDiagramHeader, languageLabel } from './block-header.js';
+import { createBlockHeader, createDiagramHeader, languageLabel, openImageViewer } from './block-header.js';
 
 export { highlightCode, isDiagramLang };
 export { ctx };
@@ -1095,6 +1095,9 @@ export class ImageLivePreviewWidget extends WidgetType {
         fig.classList.add('error');
         fig.textContent = tr(`missing: ${spec.src}`);
       });
+      img.title = img.title || tr('View full size');
+      img.addEventListener('mousedown', (e) => e.preventDefault()); // keep the caret in the source
+      img.addEventListener('click', () => img.naturalWidth && openImageViewer(img));
       fig.appendChild(img);
       const sizeNote = spec.width ? ` · ${spec.width}px` : spec.zoom ? ` · zoom ${spec.zoom}` : '';
       if (spec.label || sizeNote) {
@@ -1363,8 +1366,7 @@ let activeFrame = null;
 function closeImageFrame() {
   if (!activeFrame) return;
   activeFrame.span.classList.remove('resizing');
-  const h = activeFrame.span.querySelector('.md-img-handle');
-  if (h) h.remove();
+  for (const el of activeFrame.span.querySelectorAll('.md-img-handle, .md-img-view')) el.remove();
   document.removeEventListener('mousedown', activeFrame.off, true);
   document.removeEventListener('keydown', activeFrame.onKey, true);
   activeFrame = null;
@@ -1377,6 +1379,27 @@ function openImageFrame(view, span, img, from, to) {
   handle.className = 'md-img-handle';
   handle.title = tr('Drag to resize — double-click the image to edit its Markdown');
   span.appendChild(handle);
+
+  // full-window view at the image's real resolution
+  const zoom = document.createElement('button');
+  zoom.type = 'button';
+  zoom.className = 'md-img-view';
+  zoom.title = tr('View full size');
+  zoom.setAttribute('aria-label', zoom.title);
+  zoom.setAttribute('aria-haspopup', 'dialog');
+  zoom.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4v4M14 2 9 7M6 14H2v-4m0 4 5-5"/></svg>';
+  zoom.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  zoom.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    closeImageFrame();
+    openImageViewer(img);
+  });
+  zoom.addEventListener('dblclick', (e) => e.stopPropagation());
+  span.appendChild(zoom);
 
   const off = (e) => {
     if (!span.contains(e.target)) closeImageFrame();

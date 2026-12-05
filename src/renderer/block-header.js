@@ -118,9 +118,10 @@ export function createDiagramHeader({ id, frame, holder, source, measure, menu }
     const svg = holder.querySelector(':scope > svg');
     if (!svg) return;
     select(0);
-    openDiagramDialog({
-      svg,
-      frame,
+    openZoomDialog({
+      el: svg,
+      natural: naturalSize(svg.viewBox?.baseVal),
+      host: frame,
       onClose: () => {
         holder.appendChild(svg);
         if (expand.isConnected) {
@@ -139,14 +140,18 @@ export function createDiagramHeader({ id, frame, holder, source, measure, menu }
   return { header };
 }
 
-// Full-window view of a rendered diagram: zoom with the toolbar, + / - / 0 / F, Ctrl+wheel or a
-// double-click, and drag to pan. The SVG is resized for real (it is vector, so it stays sharp) and
-// handed back with its original inline size on close.
-function openDiagramDialog({ svg, frame, onClose }) {
+// Full-window view of a rendered diagram or an image: zoom with the toolbar, + / - / 0 / F,
+// Ctrl+wheel or a double-click, and drag to pan. The element is resized for real (a Mermaid SVG is
+// vector, so it stays sharp; an image is drawn from its full-size pixels) and gets its original
+// inline size back on close.
+//   el       the <svg> or <img> to show
+//   natural  its real size { width, height }, or null when unknown (then there is no zoom)
+//   host     element the dialog is mounted in
+export function openZoomDialog({ el, natural, host, label = 'Diagram view', closeTitle = 'Restore diagram', onClose = () => {} }) {
   const dialog = document.createElement('dialog');
   dialog.className = 'md-diagram-dialog';
   dialog.contentEditable = 'false';
-  dialog.setAttribute('aria-label', tr('Diagram view'));
+  dialog.setAttribute('aria-label', tr(label));
 
   const toolbar = document.createElement('div');
   toolbar.className = 'md-diagram-toolbar';
@@ -158,8 +163,7 @@ function openDiagramDialog({ svg, frame, onClose }) {
   viewport.className = 'md-diagram-viewport';
   viewport.tabIndex = -1; // keeps keyboard focus inside the dialog when a button gets disabled
 
-  const saved = { width: svg.style.width, height: svg.style.height };
-  const natural = naturalSize(svg.viewBox?.baseVal);
+  const saved = { width: el.style.width, height: el.style.height };
   let scale = 1;
   let follow = null; // fitting rule re-applied as the window resizes, until the user picks a zoom
 
@@ -172,7 +176,7 @@ function openDiagramDialog({ svg, frame, onClose }) {
   actual.title = tr('Actual size (0)');
   actual.setAttribute('aria-label', tr('Actual size (0)'));
   actual.addEventListener('click', () => zoomTo(1));
-  const restore = button('collapse', 'Restore diagram', () => dialog.close());
+  const restore = button('collapse', closeTitle,() => dialog.close());
   restore.autofocus = true;
   zoomGroup.append(zoomOut, actual, zoomIn, fit);
   toolbar.append(zoomGroup, restore);
@@ -189,14 +193,14 @@ function openDiagramDialog({ svg, frame, onClose }) {
   // Where the SVG starts inside the scrolled content (centring margins included).
   function offset() {
     const v = viewport.getBoundingClientRect();
-    const r = svg.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
     return { x: r.left - v.left + viewport.scrollLeft, y: r.top - v.top + viewport.scrollTop };
   }
 
   function apply(next) {
     scale = next;
-    svg.style.width = `${natural.width * scale}px`;
-    svg.style.height = `${natural.height * scale}px`;
+    el.style.width = `${natural.width * scale}px`;
+    el.style.height = `${natural.height * scale}px`;
     actual.textContent = zoomLabel(scale);
     zoomOut.disabled = scale <= MIN_ZOOM + 1e-3;
     zoomIn.disabled = scale >= MAX_ZOOM - 1e-3;
@@ -291,15 +295,15 @@ function openDiagramDialog({ svg, frame, onClose }) {
   dialog.addEventListener('mousedown', (event) => event.stopPropagation());
   dialog.addEventListener('close', () => {
     resize.disconnect();
-    svg.style.width = saved.width;
-    svg.style.height = saved.height;
+    el.style.width = saved.width;
+    el.style.height = saved.height;
     dialog.remove();
     onClose();
   });
 
-  viewport.appendChild(svg);
+  viewport.appendChild(el);
   dialog.append(toolbar, viewport);
-  frame.appendChild(dialog);
+  host.appendChild(dialog);
   dialog.showModal();
   if (natural) {
     // whole diagram on screen, but a small one is not blown up past its real size
@@ -310,4 +314,15 @@ function openDiagramDialog({ svg, frame, onClose }) {
     for (const b of [zoomOut, zoomIn, fit, actual]) b.disabled = true;
   }
   resize.observe(viewport);
+}
+
+// Full-window view of an image at its full resolution, for pictures too large or too detailed to
+// read at their size in the document. Works on a copy, so the document's <img> is left alone.
+export function openImageViewer(source, { onClose } = {}) {
+  const img = document.createElement('img');
+  img.src = source.currentSrc || source.src;
+  img.alt = source.alt || '';
+  img.draggable = false;
+  const natural = source.naturalWidth > 0 && source.naturalHeight > 0 ? { width: source.naturalWidth, height: source.naturalHeight } : null;
+  openZoomDialog({ el: img, natural, host: document.body, label: 'Image view', closeTitle: 'Close (Esc)', onClose });
 }

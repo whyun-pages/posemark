@@ -33,6 +33,7 @@ import {
 } from './editor.js';
 import { refreshLivePreview } from './live-preview.js';
 import { scanBlocks, headingOf, retargetedImageSource, writeImageWidth } from './blocks.js';
+import { openImageViewer } from './block-header.js';
 import { htmlToMarkdown, htmlLooksPlain } from './html2md.js';
 import { renderFragment, buildStandaloneHtml, splitFrontMatter, slugify } from './markdown.js';
 import { tr, watchDom, setLanguage, currentLanguage, LANGUAGES } from './i18n.js';
@@ -3165,7 +3166,8 @@ function imageMenuItems(span) {
   const file = resolveFile(src);
   const remote = /^https?:/i.test(src);
   const items = [];
-  items.push({ label: 'Open Image', run: () => (file ? window.ink.openPath(file) : window.ink.openExternal(src)) });
+  if (img && img.naturalWidth) items.push({ label: 'View Full Size', run: () => openImageViewer(img) });
+  items.push({ label: 'Open Image', run:() => (file ? window.ink.openPath(file) : window.ink.openExternal(src)) });
   if (file) items.push({ label: 'Reveal in File Explorer', run: () => window.ink.reveal(file) });
   if (file) {
     items.push({

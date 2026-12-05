@@ -202,6 +202,10 @@ Right-click anything in the file tree for new file / new folder / rename / trash
   ratio locked, and the width is written into the Markdown as `![alt|320](pic.png)`. Hold **Shift**
   while dragging to unlock the ratio — that writes `![alt|320x140](pic.png)` (both attributes land in
   the exported `<img>`). Double-click the image to jump into its `![]()` source instead.
+- **View an image full size**: the frame on a clicked image has an expand button (also **View Full
+  Size** in the right-click menu, or click the picture under a `![]()` line being edited). The image
+  fills the window at its full resolution; zoom with the toolbar, `Ctrl`+wheel or `+` / `-` / `0` /
+  `F`, drag to pan, `Esc` to close.
 - YAML front matter kept visible but visually de-emphasised
 - Source code mode (`Ctrl+/`) shows the raw Markdown in a monospace font with syntax highlighting:
   headings sized by level, code fences and front matter shaded, quotes with their bar, inline code,

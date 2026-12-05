@@ -18,6 +18,8 @@ const work = path.join(root, 'tmp', `editor-interaction-${process.pid}`);
 fs.mkdirSync(path.join(work, 'profile'), { recursive: true });
 const docPath = path.join(work, 'notes.md');
 fs.writeFileSync(docPath, '');
+// a picture far larger than the editor column, for the full-size image view
+fs.writeFileSync(path.join(work, 'big.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1600" viewBox="0 0 2400 1600"><rect width="2400" height="1600" fill="#cde"/><text x="20" y="40" font-size="24">small print</text></svg>');
 app.setPath('userData', path.join(work, 'profile'));
 app.commandLine.appendSwitch('force-device-scale-factor', '1');
 
@@ -310,6 +312,75 @@ const cases = [
       return { ok: rendered && !failed.length, actual: failed.length ? failed[0] : `table rendered: ${rendered}`, expected: 'the table renders, no live preview error' };
     },
   },
+
+  // ---- images
+  {
+    id: 'image-view-button',
+    area: 'image',
+    name: 'A selected image has a button that opens it full size; 0 shows real pixels, Esc closes',
+    doc: 'Intro\n\n![big](big.svg)\n\nafter‸',
+    run: async (t) => {
+      await sleep(300);
+      const pic = await centreOf('.cm-content .md-inline-image img');
+      if (!pic) return { ok: false, actual: 'image not rendered', expected: 'the image renders' };
+      await t.click(pic.x, pic.y);
+      const btn = await centreOf('.cm-content .md-inline-image .md-img-view');
+      if (!btn) return { ok: false, actual: 'no view button on the selected image', expected: 'a view button' };
+      await t.click(btn.x, btn.y);
+      return checkImageView(t, 'Intro\n\n![big](big.svg)\n\nafter');
+    },
+  },
+  {
+    id: 'image-view-menu',
+    area: 'image',
+    name: 'View Full Size in the image right-click menu opens the full-size view',
+    doc: 'Intro\n\n![big](big.svg)\n\nafter‸',
+    run: async (t) => {
+      await sleep(300);
+      const pic = await centreOf('.cm-content .md-inline-image img');
+      if (!pic) return { ok: false, actual: 'image not rendered', expected: 'the image renders' };
+      await js(`document.querySelector('.cm-content .md-inline-image img').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${pic.x}, clientY: ${pic.y} }))`);
+      await sleep(150);
+      const item = await centreOf('.ctx-menu .ctx-item');
+      if (!item) return { ok: false, actual: 'no image menu', expected: 'the image menu' };
+      await t.click(item.x, item.y);
+      return checkImageView(t, 'Intro\n\n![big](big.svg)\n\nafter');
+    },
+  },
+  {
+    id: 'image-view-live',
+    area: 'image',
+    name: 'Clicking the picture under the image source being edited opens it full size',
+    doc: 'Intro\n\n![big](big.svg)‸',
+    run: async (t) => {
+      await sleep(300);
+      const pic = await centreOf('.cm-content .md-live-image img');
+      if (!pic) return { ok: false, actual: 'no picture under the source', expected: 'the picture under the source' };
+      await t.click(pic.x, pic.y);
+      const res = await checkImageView(t, 'Intro\n\n![big](big.svg)');
+      const st = await t.state();
+      if (res.ok && st.line !== 3) return { ok: false, actual: `caret moved to line ${st.line}`, expected: 'caret stays on the image line' };
+      return res;
+    },
+  },
+  {
+    id: 'diagram-view',
+    area: 'image',
+    name: 'Expand on a Mermaid diagram opens the zoom view and Esc puts the diagram back',
+    doc: 'Intro\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nafter‸',
+    run: async (t) => {
+      await sleep(1500); // Mermaid renders asynchronously
+      const btn = await centreOf('.cm-content .md-diagram-frame button[aria-haspopup="dialog"]');
+      if (!btn) return { ok: false, actual: 'no expand button', expected: 'the diagram renders with an expand button' };
+      await t.click(btn.x, btn.y);
+      await sleep(250);
+      const opened = await js(`!!document.querySelector('dialog.md-diagram-dialog[open] .md-diagram-viewport > svg')`);
+      await t.key('Escape');
+      await sleep(250);
+      const back = await js(`!document.querySelector('dialog.md-diagram-dialog') && !!document.querySelector('.cm-content .md-diagram-holder > svg')`);
+      return { ok: opened && back, actual: JSON.stringify({ opened, back }), expected: 'opens with the diagram, Esc puts it back in the document' };
+    },
+  },
 ];
 
 // Bugs found by this suite and not fixed yet. id -> what goes wrong.
@@ -323,6 +394,38 @@ let win;
 let current = '(startup)';
 const errors = [];
 const js = (source) => win.webContents.executeJavaScript(source, true);
+
+function centreOf(sel) {
+  return js(`(() => {
+    const el = document.querySelector(${JSON.stringify(sel)});
+    if (!el) return null;
+    const b = el.getBoundingClientRect();
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+  })()`);
+}
+
+// The full-size view is open on the 2400px fixture: it starts fitted to the window (below 100%),
+// 0 shows it at its real width, Esc closes it, and the document is untouched.
+async function checkImageView(t, doc) {
+  await sleep(250);
+  const opened = await js(`(() => {
+    const d = document.querySelector('dialog.md-diagram-dialog[open]');
+    const img = d && d.querySelector('.md-diagram-viewport > img');
+    return img && { label: d.querySelector('.md-diagram-zoom-label').textContent, complete: img.complete };
+  })()`);
+  await t.key('0');
+  await sleep(150);
+  const width = await js(`(() => {
+    const img = document.querySelector('dialog[open] .md-diagram-viewport > img');
+    return img && Math.round(img.getBoundingClientRect().width);
+  })()`);
+  await t.key('Escape');
+  await sleep(250);
+  const closed = await js(`!document.querySelector('dialog.md-diagram-dialog')`);
+  const st = await t.state();
+  const ok = !!opened && parseInt(opened.label, 10) < 100 && width === 2400 && closed && st.doc === doc;
+  return { ok, actual: JSON.stringify({ opened, width, closed, doc: st.doc }), expected: 'opens fitted (<100%), 0 gives 2400px, Esc closes, document unchanged' };
+}
 
 function parseMarked(marked) {
   let doc = '';

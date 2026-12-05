@@ -5,6 +5,9 @@ module.exports = {
   'Diagram view': '图表显示模式',
   Preview: '预览',
   'Restore diagram': '还原图表',
+  'Image view': '图片查看',
+  'View full size': '查看大图',
+  'Close (Esc)': '关闭 (Esc)',
   'More actions': '更多操作',
   'Edit source': '编辑源码',
   'Expand diagram': '放大图表',
@@ -235,6 +238,7 @@ module.exports = {
   'Reveal Folder': '显示文件夹',
 
   // ---------------------------------------------------------------- image / diagram / link menus
+  'View Full Size': '查看大图',
   'Open Image': '打开图片',
   'Copy Image': '复制图片',
   'Copy Image Path': '复制图片路径',
