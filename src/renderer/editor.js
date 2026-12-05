@@ -370,6 +370,9 @@ function exitEmptyBlock(view) {
   const isItem = /^([-*+]|\d+[.)])( +\[[ xX]\])? *$/.test(line.text) && line.text.length > 0;
   const isQuote = /^> *$/.test(line.text);
   if (!isItem && !isQuote) return false;
+  // only a real marker: `2020.`, a setext `-` or a lazy line after an item are paragraph text
+  const mark = syntaxTree(state).resolveInner(line.from, 1);
+  if (mark.from !== line.from || mark.name !== (isItem ? 'ListMark' : 'QuoteMark')) return false;
   if (!state.doc.line(line.number - 1).text.trim()) return false;
   if (isItem && line.number < state.doc.lines && LIST_ITEM.test(state.doc.line(line.number + 1).text)) return false;
   view.dispatch({

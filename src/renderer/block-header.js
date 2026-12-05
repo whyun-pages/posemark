@@ -324,5 +324,11 @@ export function openImageViewer(source, { onClose } = {}) {
   img.alt = source.alt || '';
   img.draggable = false;
   const natural = source.naturalWidth > 0 && source.naturalHeight > 0 ? { width: source.naturalWidth, height: source.naturalHeight } : null;
+  if (!natural) {
+    // no size to zoom from (an SVG with only a viewBox): just fill the window
+    img.style.width = '100%';
+    img.style.height = '100%';
+    img.style.objectFit = 'contain';
+  }
   openZoomDialog({ el: img, natural, host: document.body, label: 'Image view', closeTitle: 'Close (Esc)', onClose });
 }
