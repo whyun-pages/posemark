@@ -17,6 +17,11 @@ export { ctx };
 // ---------------------------------------------------------------------------
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})\s*(.*)$/;
 const TABLE_DELIM_RE = /^ {0,3}\|?[\s:|-]*-[\s:|-]*\|?\s*$/;
+// A table body row: any non-blank line that does not start another block. markdown-it ends a
+// table where a heading, fence, quote, thematic break, list item or HTML block could start (the
+// blocks that may interrupt a quote), or at a line indented as code.
+const TABLE_END_RE = /^ {0,3}(?:#{1,6}(?:\s|$)|`{3,}|~{3,}|>|([-*_])(?:[ \t]*\1){2,}[ \t]*$|(?:[-*+]|\d{1,9}[.)])(?:\s|$)|<(?:!--|\?|![A-Za-z]|!\[CDATA\[|\/?(?:script|pre|style|textarea|address|article|aside|blockquote|center|details|dialog|div|dl|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)(?:[\s/>]|$)))/i;
+const isTableRow = (text) => !!text.trim() && !/^(?: {4,}|\t)/.test(text) && !TABLE_END_RE.test(text);
 const HEADING_RE = /^ {0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
 // `#Title` without the space — accepted when Typora-style strict mode is off
 const LENIENT_HEADING_RE = /^ {0,3}(#{1,6})(?![#\s])(.+?)[ \t]*#*[ \t]*$/;
@@ -165,11 +170,10 @@ export function scanBlocks(doc) {
 
     // GFM table
     if (text.includes('|') && ln < n && TABLE_DELIM_RE.test(doc.line(ln + 1).text) && doc.line(ln + 1).text.includes('-')) {
-      // The first body row needs no pipe (as in markdown-it); a table that is only a header
-      // and its delimiter row, the last lines of the document for example, ends there.
+      // Body rows need no pipe (as in markdown-it); a table that is only a header and its
+      // delimiter row, the last lines of the document for example, ends there.
       let end = ln + 1;
-      if (end < n && doc.line(end + 1).text.trim()) end++;
-      while (end < n && doc.line(end + 1).text.includes('|') && doc.line(end + 1).text.trim()) end++;
+      while (end < n && isTableRow(doc.line(end + 1).text)) end++;
       pushTable(ln, end);
       ln = end + 1;
       continue;
@@ -505,10 +509,18 @@ export class EditableTableWidget extends WidgetType {
       if (up) {
         const anchor = line.number > 1 ? doc.line(line.number - 1).from : 0;
         view.dispatch({ selection: { anchor }, scrollIntoView: true });
-      } else if (to >= doc.length) {
-        view.dispatch({ changes: { from: to, insert: '\n' }, selection: { anchor: to + 1 }, scrollIntoView: true });
       } else {
-        view.dispatch({ selection: { anchor: to + 1 }, scrollIntoView: true });
+        // Text right under a table is another row of it, so the caret lands after a blank line,
+        // which is added when there is none.
+        const next = to < doc.length ? doc.lineAt(to + 1) : null;
+        const after = next && next.number < doc.lines ? doc.line(next.number + 1) : null;
+        if (next && !next.text.trim() && after && !after.text.trim()) {
+          view.dispatch({ selection: { anchor: after.from }, scrollIntoView: true });
+        } else {
+          const at = next && !next.text.trim() ? next.to : to;
+          const insert = at === to || after ? '\n\n' : '\n';
+          view.dispatch({ changes: { from: at, insert }, selection: { anchor: at + (at === to ? 2 : 1) }, scrollIntoView: true });
+        }
       }
       view.focus();
     };

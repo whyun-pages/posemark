@@ -105,6 +105,8 @@ const cases = [
   { id: 'list-tab-children', area: 'list', name: 'Tab moves the item’s own children along with it', doc: '- a\n- ‸b\n  - c', steps: [['key', 'Tab']], expect: '- a\n  - ‸b\n    - c' },
   { id: 'list-shift-tab-ordered', area: 'list', name: 'Shift+Tab lifts a nested ordered item and numbers it after its parent', doc: '1. a\n   1. ‸b', steps: [['key', 'Shift+Tab']], expect: '1. a\n2. ‸b' },
   { id: 'list-shift-tab', area: 'list', name: 'Shift+Tab lifts a nested item back out', doc: '- a\n  - ‸b', steps: [['key', 'Shift+Tab']], expect: '- a\n- ‸b' },
+  { id: 'list-tab-renumber-rest', area: 'list', name: 'Tab on an ordered item renumbers the items after it', doc: '1. a\n2. ‸b\n3. c', steps: [['key', 'Tab']], expect: '1. a\n   1. ‸b\n2. c' },
+  { id: 'list-shift-tab-renumber', area: 'list', name: 'Shift+Tab renumbers the parent list and makes the items after it its children from 1', doc: '1. a\n   1. x\n   2. ‸y\n   3. z\n2. b', steps: [['key', 'Shift+Tab']], expect: '1. a\n   1. x\n2. ‸y\n   1. z\n3. b' },
   { id: 'list-backspace-marker', area: 'list', name: 'Backspace at the start of an item removes the marker', doc: '- ‸a', steps: [['key', 'Backspace']], expect: '‸a' },
   {
     id: 'list-menu-ordered-numbering',
@@ -270,7 +272,7 @@ const cases = [
     name: 'Enter in a table cell goes to the cell below, not the one to the right',
     doc: 'x‸\n\n| a | b |\n| --- | --- |\n|  |  |\n|  |  |',
     steps: [['clickCell', 0, 1], ['type', 'p'], ['key', 'Enter'], ['type', 'q'], ['key', 'Escape']],
-    check: (t) => /\|\s*\|\s*p\s*\|\n\|\s*\|\s*q\s*\|\n?$/.test(t.doc),
+    check: (t) => /\|\s*\|\s*p\s*\|\n\|\s*\|\s*q\s*\|\n*$/.test(t.doc),
     expected: '|  | p |\n|  | q |',
   },
   {
@@ -279,17 +281,17 @@ const cases = [
     name: 'Enter in the last row adds a row and stays in the same column',
     doc: 'x‸\n\n| a | b |\n| --- | --- |\n|  |  |',
     steps: [['clickCell', 0, 1], ['type', 'p'], ['key', 'Enter'], ['type', 'q'], ['key', 'Escape']],
-    check: (t) => /\|\s*\|\s*p\s*\|\n\|\s*\|\s*q\s*\|\n?$/.test(t.doc),
+    check: (t) => /\|\s*\|\s*p\s*\|\n\|\s*\|\s*q\s*\|\n*$/.test(t.doc),
     expected: '|  | p |\n|  | q |',
   },
   {
     id: 'table-enter-leave',
     area: 'table',
-    name: 'Enter on an empty last row drops it and leaves the table',
+    name: 'Enter on an empty last row drops it and leaves the table, a blank line under it',
     doc: 'x‸\n\n| a | b |\n| --- | --- |\n| p |  |',
     steps: [['clickCell', 0, 0], ['key', 'Enter'], ['key', 'Enter'], ['type', 'after']],
-    check: (t) => /\|\s*p\s*\|\s*\|\nafter$/.test(t.doc) && t.doc.split('\n').length === 6,
-    expected: '| p |  |\nafter',
+    check: (t) => /\|\s*p\s*\|\s*\|\n\nafter$/.test(t.doc) && t.doc.split('\n').length === 7,
+    expected: '| p |  |\n\nafter',
   },
   {
     id: 'table-pipe',
@@ -299,6 +301,22 @@ const cases = [
     steps: [['clickCell', 0, 0], ['type', 'a|b'], ['key', 'Escape']],
     check: (t) => /\|\s*a\\\|b\s*\|\s*\|/.test(t.doc),
     expected: '| a\\|b |  |',
+  },
+  {
+    id: 'table-ends-at-block',
+    area: 'table',
+    name: 'A table ends at a heading or list right under it; a plain line without pipes is still a row',
+    doc: '| a | b |\n| --- | --- |\n| 1 | 2 |\nplain\n# Next\n\n| c | d |\n| --- | --- |\n| 3 | 4 |\n- item\n\nend‸',
+    run: async () => {
+      await sleep(200);
+      const got = await js(`(() => {
+        const rows = [...document.querySelectorAll('.cm-content .md-table')].map((t) => t.querySelectorAll('tbody tr').length);
+        const heading = [...document.querySelectorAll('.cm-content .cm-line')].some((l) => /Next/.test(l.textContent) && !l.closest('.md-table'));
+        return { rows, heading };
+      })()`);
+      const ok = JSON.stringify(got.rows) === '[2,1]' && got.heading;
+      return { ok, actual: JSON.stringify(got), expected: 'two tables with 2 and 1 body rows, the heading outside' };
+    },
   },
   {
     id: 'table-header-only',

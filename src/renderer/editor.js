@@ -1,5 +1,5 @@
 // CodeMirror 6 editor setup, Typora-ish commands and editor-level state.
-import { EditorState, Compartment, EditorSelection, Prec } from '@codemirror/state';
+import { EditorState, Compartment, EditorSelection, Prec, ChangeSet } from '@codemirror/state';
 import {
   EditorView,
   ViewPlugin,
@@ -384,9 +384,44 @@ function exitEmptyBlock(view) {
   return true;
 }
 
+// Renumber the ordered items of the list at `indent` that line `lineNo` belongs to, counting on
+// from its first item's number (or from `start`). Returns changes against `doc`.
+function renumberRun(doc, lineNo, indent, start) {
+  const ordered = (text) => {
+    const p = LIST_ITEM.exec(text);
+    return p && p[1].length === indent && /\d/.test(p[2]) ? p : null;
+  };
+  let first = 0;
+  for (let n = lineNo; n >= 1; n--) {
+    const text = doc.line(n).text;
+    if (!text.trim()) continue;
+    const ind = indentOf(text);
+    if (ind > indent) continue;
+    if (ind < indent || !ordered(text)) break;
+    first = n;
+  }
+  if (!first) return [];
+  const changes = [];
+  let count = start ?? parseInt(ordered(doc.line(first).text)[2], 10);
+  for (let n = first; n <= doc.lines; n++) {
+    const l = doc.line(n);
+    if (!l.text.trim()) continue;
+    const ind = indentOf(l.text);
+    if (ind > indent) continue;
+    const p = ind === indent && ordered(l.text);
+    if (!p) break;
+    const num = String(count++);
+    const old = p[2].slice(0, -1);
+    const at = l.from + p[1].length;
+    if (old !== num) changes.push({ from: at, to: at + old.length, insert: num });
+  }
+  return changes;
+}
+
 // Move the item on the caret's line (with the lines that belong to it) to `indent`, renumbering
-// an ordered marker to `number`.
-function moveListItem(view, line, m, indent, number) {
+// an ordered marker to `number`. `runs(doc)` names the lists to renumber afterwards, as
+// { line, indent, start? } in the moved document (moving changes no line numbers).
+function moveListItem(view, line, m, indent, number, runs = () => []) {
   const { state } = view;
   const delta = indent - m[1].length;
   const changes = [{ from: line.from, to: line.from + m[1].length, insert: ' '.repeat(indent) }];
@@ -402,7 +437,12 @@ function moveListItem(view, line, m, indent, number) {
     if (delta > 0) changes.push({ from: l.from, insert: ' '.repeat(delta) });
     else changes.push({ from: l.from, to: l.from + Math.min(-delta, ind) });
   }
-  view.dispatch({ changes, userEvent: 'input.indent', scrollIntoView: true });
+  // the item left one list and joined another: number both again
+  const moved = state.changes(changes);
+  const doc = moved.apply(state.doc);
+  const renumber = [];
+  for (const run of runs(doc)) if (run) renumber.push(...renumberRun(doc, run.line, run.indent, run.start));
+  view.dispatch({ changes: moved.compose(ChangeSet.of(renumber, doc.length)), userEvent: 'input.indent', scrollIntoView: true });
   return true;
 }
 
@@ -432,12 +472,28 @@ function nestListItem(view) {
     if (p && ind === indent) {
       const target = ind + p[2].length + p[3].length;
       const prev = nearest.get(target);
-      return moveListItem(view, at.line, at.m, target, prev != null && !Number.isNaN(prev) ? prev + 1 : 1);
+      // the list it left closes up behind it; the one it joins counts it in
+      return moveListItem(view, at.line, at.m, target, prev != null && !Number.isNaN(prev) ? prev + 1 : 1, () => [
+        { line: n, indent },
+        { line: at.line.number, indent: target },
+      ]);
     }
     if (ind < indent || (!p && ind === indent)) return false;
     if (p && !nearest.has(ind)) nearest.set(ind, parseInt(p[2], 10));
   }
   return false;
+}
+
+// The first item at `indent` after line `lineNo`, before the text drops to `floor` or less.
+function nextAtIndent(doc, lineNo, indent, floor) {
+  for (let n = lineNo + 1; n <= doc.lines; n++) {
+    const text = doc.line(n).text;
+    if (!text.trim()) continue;
+    const ind = indentOf(text);
+    if (ind <= floor) return null;
+    if (ind === indent && LIST_ITEM.test(text)) return { line: n, indent, start: 1 };
+  }
+  return null;
 }
 
 // Shift+Tab lifts a nested item to its parent's level.
@@ -454,7 +510,12 @@ function liftListItem(view) {
     if (ind >= indent) continue;
     const p = LIST_ITEM.exec(text);
     if (!p) return false;
-    return moveListItem(view, at.line, at.m, ind, /\d/.test(p[2]) ? parseInt(p[2], 10) + 1 : null);
+    // its parent's list counts it in; the items that followed it at its old level are now its
+    // children and number from 1
+    return moveListItem(view, at.line, at.m, ind, /\d/.test(p[2]) ? parseInt(p[2], 10) + 1 : null, (doc) => [
+      { line: at.line.number, indent: ind },
+      nextAtIndent(doc, at.line.number, indent, ind),
+    ]);
   }
   return false;
 }
