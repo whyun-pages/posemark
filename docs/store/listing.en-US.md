@@ -10,7 +10,7 @@ confirmed in current docs and should be re-checked against the live Partner Cent
 | Product name | must match a reserved name | `Posemark` |
 | Description | required, ≤ 10,000 chars, plain text, no HTML / code / URLs | 4,714 |
 | Short description | optional, ≤ 1,000 chars (only the first ~270 shown in some views) | 195 |
-| What's new in this version | ≤ 1,500 chars — leave blank on the first submission | 0.4.4 update text |
+| What's new in this version | ≤ 1,500 chars — leave blank on the first submission | 0.4.5 update text |
 | Product features | up to 20 items, ≤ 200 chars each, no own bullets | 20 items, longest 121 |
 | Search terms | up to 7 terms, ≤ 30 chars each; not shown to users; avoid competitor brand names and words like "free"/"best" | 7, longest 21 |
 | Screenshot captions | ≤ 200 chars each, up to 10 desktop screenshots | 7 screenshots and captions carried forward from 0.4.0, see `update-0.4.0.md` |
@@ -121,12 +121,17 @@ markdown to pdf
 
 ## What's new in this version
 
-Text for the 0.4.4 update.
+Text for the 0.4.5 update.
 
 ```
-The expanded Mermaid diagram view now zooms and pans. Use the toolbar to zoom in, zoom out, show the actual size or fit the window, hold Ctrl and scroll, or press +, -, 0 or F. Drag to move around a diagram larger than the window. Diagrams are drawn as vectors, so they stay sharp at any zoom.
+Images can now be viewed full size. Click an image and then the expand button in its corner, or right-click it and choose View Full Size. The image fills the window at its full resolution, and you can zoom and pan to read fine detail.
 
-An expanded diagram now opens showing the whole diagram, and small diagrams are no longer stretched to fill the window.
+Smoother editing:
+- Enter on an empty list item or quote line ends the list or quote. Tab and Shift+Tab renumber ordered lists as items move between levels.
+- Typing bold or inline code by hand no longer leaves extra markers, quotes typed after Chinese text open and close correctly, and -- in table delimiter rows and HTML comments is no longer turned into a dash.
+- Running Bold or Inline Code again on formatted text removes the formatting. Increase and Decrease Heading Level move between body text and Heading 6. The Ordered List command numbers from 1.
+- Enter in a table cell moves to the cell below, and adds a row in the last row. Tables end in the editor where they end in exported documents.
+- Print is now Ctrl+Alt+P; Ctrl+P is Quick Open only.
 ```
 
 ## Copyright and trademark info
