@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dirOf, toFileUrl, resolveSrc, basename } from '../src/renderer/paths.js';
+import { dirOf, toFileUrl, resolveSrc, basename, displaySrc, bumpImageVersion, ctx } from '../src/renderer/paths.js';
 
 test('dirOf normalises separators and returns the parent directory', () => {
   assert.equal(dirOf('C:\\docs\\note.md'), 'C:/docs');
@@ -52,4 +52,22 @@ test('headingOf honours strict mode', async () => {
   } finally {
     ctx.config.strictMode = true;
   }
+});
+
+test('displaySrc versions an image after it changes on disk; exports keep the plain URL', () => {
+  const doc = 'C:/notes/a.md';
+  assert.equal(displaySrc('img/pic.png', doc), 'file:///C:/notes/img/pic.png');
+  bumpImageVersion('C:\\Notes\\IMG\\pic.png'); // same file, other separators and case
+  assert.equal(displaySrc('img/pic.png', doc), 'file:///C:/notes/img/pic.png?v=1');
+  bumpImageVersion('C:/notes/img/pic.png');
+  assert.equal(displaySrc('./img/pic.png', doc), 'file:///C:/notes/img/pic.png?v=2');
+  // the export / copy path is untouched
+  assert.equal(resolveSrc('img/pic.png', doc), 'file:///C:/notes/img/pic.png');
+  // other images, remote and data URLs are not versioned
+  assert.equal(displaySrc('img/other.png', doc), 'file:///C:/notes/img/other.png');
+  assert.equal(displaySrc('https://example.com/pic.png', doc), 'https://example.com/pic.png');
+  // a "?" in the file name is encoded, so the version stays a real query
+  bumpImageVersion('C:/notes/what?.png');
+  assert.equal(displaySrc('what?.png', doc), 'file:///C:/notes/what%3F.png?v=1');
+  assert.equal(ctx.rootUrl, null);
 });

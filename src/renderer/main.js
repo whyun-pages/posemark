@@ -40,7 +40,7 @@ import { tr, watchDom, setLanguage, currentLanguage, LANGUAGES } from './i18n.js
 import { resolveExportSettings, exportVars, expandVars, pdfOptions, pdfCss, pdfInfo, outlineHtml, OUTLINE_CSS, PAPER_SIZES } from './export-settings.js';
 import { buildWeChatFragment } from './wechat.js';
 import { renderWeChatPanel, wechatStyleFrom } from './wechat-prefs.js';
-import { basename, dirOf, resolveFile, imageMarkdownPath, imageFolderFor, parseImageTag, isAbsolutePath, joinDir } from './paths.js';
+import { basename, dirOf, resolveFile, imageMarkdownPath, imageFolderFor, parseImageTag, isAbsolutePath, joinDir, fileKey, bumpImageVersion } from './paths.js';
 import { buildOutlineTree, currentHeadingIndex, outlineMatches, outlineKeys } from './outline.js';
 import { countText, readingTime, formatReadingTime } from './wordcount.js';
 import { fileTreeIcon, treeIcon, disclosureIcon } from './tree-icons.js';
@@ -146,6 +146,7 @@ function markDirty() {
   scheduleAutoSave();
   scheduleDraft();
   scheduleMeta();
+  scheduleImageCheck();
 }
 
 // `typora-copy-images-to` / `typora-root-url` in the front matter steer where images are
@@ -164,6 +165,9 @@ function syncDocMeta() {
   if (changed && S.view) refreshLivePreview(S.view);
 }
 const scheduleMeta = debounce(syncDocMeta, 400);
+// images added while typing get their modification time recorded (see refreshChangedImages);
+// images already known are not looked at again
+const scheduleImageCheck = debounce(() => refreshChangedImages({ onlyNew: true }), 1500);
 
 // Unsaved-draft backup: the dirty document is mirrored into the app's drafts folder a
 // moment after each edit and removed again once it is saved (or deliberately discarded),
@@ -232,6 +236,7 @@ async function openPath(p) {
     updateTitle();
     renderOutline();
     updateStatus();
+    refreshChangedImages();
     if (!S.folder) setFolder(dirOf(p), { persist: false });
     highlightTreeSelection();
   } catch (err) {
@@ -319,6 +324,7 @@ async function reloadFromDisk() {
   updateTitle();
   renderOutline();
   updateStatus();
+  refreshChangedImages();
   flashMessage(`Reloaded ${basename(S.path)} (changed on disk)`);
 }
 
@@ -481,6 +487,7 @@ async function restoreDraft(d) {
   updateStatus();
   highlightTreeSelection();
   scheduleDraft();
+  refreshChangedImages();
   $('#drafts').hidden = true;
   flashMessage(`Restored draft of ${draft.title || 'Untitled'} — remember to save it`);
   S.view.focus();
@@ -1326,6 +1333,9 @@ const scheduleTreeRefresh = debounce(() => refreshTree(), 250);
 function onTreeChanged({ paths = [] } = {}) {
   scheduleTreeRefresh();
   if (S.path && paths.some((p) => samePath(p, S.path) || samePath(p, dirOf(S.path)))) checkExternalChange();
+  // only when a picture or clip changed: notes, folders and temp files cost nothing here
+  const media = paths.filter((p) => IMAGE_EXT.test(p) || MEDIA_EXT.test(p));
+  if (media.length) refreshChangedImages({ paths: media });
 }
 
 async function renderTree() {
@@ -2949,6 +2959,7 @@ const commands = {
     window.ink.setAlwaysOnTop(S.alwaysOnTop);
   },
   'view:reload': () => location.reload(),
+  'view:reloadImages': () => reloadImages(),
   'theme:set': (id) => applyTheme(id),
   'theme:systemChanged': () => renderTheme(),
   'theme:openFolder': async () => {
@@ -3134,6 +3145,58 @@ function collectImages() {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// images changed on disk
+// ---------------------------------------------------------------------------
+// A picture edited in another program is shown again from disk (see displaySrc in paths.js).
+// Changes are noticed three ways: the folder watcher reports changed paths right away, coming
+// back to the window compares the modification time of every local image in the document
+// (images outside the watched folders), and View › Reload Images forces it.
+const imageStamps = new Map(); // fileKey -> modification time last seen (0: missing)
+
+function localImageFiles() {
+  const files = new Map();
+  for (const it of collectImages()) {
+    const file = resolveFile(it.src);
+    if (file) files.set(fileKey(file), file);
+  }
+  return files;
+}
+
+// `paths`: files the watcher reported, reloaded when the document uses them. `force`: reload
+// every local image. `onlyNew`: just record images not seen before (no disk access otherwise).
+// Otherwise only images whose modification time differs from the last one seen; an image seen
+// for the first time is just recorded. Returns how many were reloaded.
+async function refreshChangedImages({ paths = null, force = false, onlyNew = false } = {}) {
+  if (!S.view) return 0;
+  let files = [...localImageFiles()];
+  if (paths) {
+    const changed = new Set(paths.map(fileKey));
+    files = files.filter(([key]) => changed.has(key));
+  } else if (onlyNew) {
+    files = files.filter(([key]) => !imageStamps.has(key));
+  }
+  if (!files.length) return 0;
+  const stats = await Promise.all(files.map(([, file]) => window.ink.stat(file).catch(() => null)));
+  let reloaded = 0;
+  files.forEach(([key, file], i) => {
+    const mtime = stats[i] && !stats[i].dir ? stats[i].mtime : 0;
+    const seen = imageStamps.get(key);
+    imageStamps.set(key, mtime);
+    if (force || paths || (seen !== undefined && seen !== mtime)) {
+      bumpImageVersion(file);
+      reloaded++;
+    }
+  });
+  if (reloaded) refreshLivePreview(S.view);
+  return reloaded;
+}
+
+async function reloadImages() {
+  const n = await refreshChangedImages({ force: true });
+  flashMessage(n ? `Reloaded ${n} image${n > 1 ? 's' : ''}` : 'No local images in this document');
+}
+
 function rewriteImageAt(from, to, newSrc) {
   const raw = S.view.state.doc.sliceString(from, to);
   const next = retargetedImageSource(raw, newSrc);
@@ -3170,6 +3233,13 @@ function imageMenuItems(span) {
   items.push({ label: 'Open Image', run:() => (file ? window.ink.openPath(file) : window.ink.openExternal(src)) });
   if (file) items.push({ label: 'Reveal in File Explorer', run: () => window.ink.reveal(file) });
   if (file) {
+    items.push({
+      label: 'Reload Image',
+      run: () => {
+        bumpImageVersion(file);
+        refreshLivePreview(S.view);
+      },
+    });
     items.push({
       label: 'Copy Image',
       run: async () => {
@@ -3728,6 +3798,7 @@ async function boot() {
   window.addEventListener('focus', () => {
     checkExternalChange();
     syncDocWatch();
+    refreshChangedImages(); // e.g. back from an image editor
   });
 
   // initial document: the file / folder this window was opened for (main applies the

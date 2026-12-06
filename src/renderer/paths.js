@@ -73,6 +73,28 @@ export function resolveSrc(src, docPath = ctx.docPath) {
   return toFileUrl(file);
 }
 
+// Chromium caches file:// images, so a picture edited in another program would keep its old
+// look. Each change bumps the file's version and the editor shows `file:///…?v=N`, which loads
+// the file again. Exports and copies keep the plain URL (`resolveSrc`).
+const imageVersions = new Map();
+
+// Key for one file on disk. Case-insensitive like Windows and macOS; on Linux two names that
+// differ only in case share a version, which at worst reloads an unchanged picture.
+export const fileKey = (p) => norm(p).toLowerCase();
+
+export function bumpImageVersion(file) {
+  const key = fileKey(file);
+  imageVersions.set(key, (imageVersions.get(key) || 0) + 1);
+}
+
+// The URL the editor puts on screen for an image source.
+export function displaySrc(src, docPath = ctx.docPath) {
+  const url = resolveSrc(src, docPath);
+  const file = resolveFile(src, docPath, ctx.rootUrl);
+  const version = file ? imageVersions.get(fileKey(file)) : 0;
+  return version ? `${url}?v=${version}` : url;
+}
+
 export function basename(p) {
   if (!p) return '';
   return norm(p).split('/').pop();

@@ -133,6 +133,7 @@ module.exports = {
   'Toggle Fullscreen': '全屏',
   'Always on Top': '窗口置顶',
   Reload: '重新加载',
+  'Reload Images': '重新加载图片',
   'Open Theme Folder': '打开主题文件夹',
   '{name} (user)': '{name}（用户）',
   'Next Document': '下一个文档',
@@ -240,6 +241,7 @@ module.exports = {
   // ---------------------------------------------------------------- image / diagram / link menus
   'View Full Size': '查看大图',
   'Open Image': '打开图片',
+  'Reload Image': '重新加载图片',
   'Copy Image': '复制图片',
   'Copy Image Path': '复制图片路径',
   'Zoom {pct}%': '缩放 {pct}%',
@@ -295,6 +297,9 @@ module.exports = {
 
   // ---------------------------------------------------------------- messages
   'Reloaded {name} (changed on disk)': '已重新加载 {name}（磁盘上的文件已更改）',
+  'Reloaded {n} image': '已重新加载 {n} 张图片',
+  'Reloaded {n} images': '已重新加载 {n} 张图片',
+  'No local images in this document': '当前文档没有本地图片',
   '{name} was moved or deleted': '{name} 已被移动或删除',
   '{name} changed on disk — your unsaved edits are kept': '{name} 在磁盘上已更改 — 已保留你未保存的修改',
   '“{name}” changed on disk': '“{name}” 在磁盘上已更改',

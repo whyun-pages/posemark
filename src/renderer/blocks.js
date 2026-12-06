@@ -5,7 +5,7 @@ import katex from 'katex';
 import { editorMermaid } from './mermaid-render.js';
 import { mdit } from './markdown.js';
 import { highlightCode, isDiagramLang } from './syntax.js';
-import { ctx, resolveSrc, parseImageTag } from './paths.js';
+import { ctx, displaySrc, parseImageTag } from './paths.js';
 import { diagramSource } from './diagrams.js';
 import { renderTex, prepareTex } from './math.js';
 import { tr } from './i18n.js';
@@ -1087,19 +1087,21 @@ export class ImageLivePreviewWidget extends WidgetType {
   constructor(images) {
     super();
     this.images = images;
+    // a file changed on disk gets a new URL, which re-renders the preview
+    this.urls = images.map((item) => displaySrc(imageSpec(item).src));
   }
 
   eq(other) {
-    return JSON.stringify(other.images) === JSON.stringify(this.images);
+    return JSON.stringify(other.images) === JSON.stringify(this.images) && other.urls.join('\n') === this.urls.join('\n');
   }
 
   toDOM() {
     const { wrap, body } = previewShell('md-live-image', 'image');
-    for (const item of this.images) {
+    this.images.forEach((item, index) => {
       const fig = document.createElement('figure');
       const img = document.createElement('img');
       const spec = imageSpec(item);
-      img.src = resolveSrc(spec.src);
+      img.src = this.urls[index];
       img.alt = spec.label;
       applyImageSize(img, spec);
       if (spec.title) img.title = spec.title;
@@ -1118,7 +1120,7 @@ export class ImageLivePreviewWidget extends WidgetType {
         fig.appendChild(cap);
       }
       body.appendChild(fig);
-    }
+    });
     return wrap;
   }
 
@@ -1234,8 +1236,9 @@ export class ImageWidget extends WidgetType {
     this.width = spec.width;
     this.height = spec.height;
     this.block = block;
-    // the resolved URL is part of the identity: a changed typora-root-url re-renders
-    this.resolved = resolveSrc(spec.src);
+    // the resolved URL is part of the identity: a changed typora-root-url or a file changed
+    // on disk (its version is in the URL) re-renders
+    this.resolved = displaySrc(spec.src);
   }
 
   eq(other) {
@@ -1340,11 +1343,12 @@ export class VideoWidget extends WidgetType {
     this.raw = raw;
     this.block = block;
     this.spec = parseImageTag(raw) || { src: '', tag: 'video', attrs: {} };
-    this.resolved = resolveSrc(this.spec.src);
+    this.resolved = displaySrc(this.spec.src);
+    this.poster = this.spec.attrs.poster ? displaySrc(this.spec.attrs.poster) : '';
   }
 
   eq(other) {
-    return other.raw === this.raw && other.resolved === this.resolved && other.block.from === this.block.from;
+    return other.raw === this.raw && other.resolved === this.resolved && other.poster === this.poster && other.block.from === this.block.from;
   }
 
   toDOM(view) {
@@ -1353,9 +1357,9 @@ export class VideoWidget extends WidgetType {
     const media = document.createElement(this.spec.tag === 'audio' ? 'audio' : 'video');
     media.controls = true;
     media.preload = 'metadata';
-    media.src = resolveSrc(this.spec.src);
+    media.src = this.resolved;
     if (this.spec.width) media.style.width = this.spec.width + 'px';
-    if (this.spec.attrs.poster) media.poster = resolveSrc(this.spec.attrs.poster);
+    if (this.poster) media.poster = this.poster;
     media.addEventListener('error', () => {
       wrap.classList.add('error');
       wrap.textContent = tr(`missing: ${this.spec.src}`);
