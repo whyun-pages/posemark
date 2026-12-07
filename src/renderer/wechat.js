@@ -225,9 +225,36 @@ async function injectMermaid(host) {
 // Preferences does not reopen the offscreen window on every slider move.
 const shotCache = new Map();
 
-// WeChat will not run KaTeX's CSS or draw an <svg>, so both become images.
+// An <img> showing an SVG file: local ones are data:image/svg+xml by now, remote ones are
+// recognised by the extension. The 公众号 editor cannot store SVG pictures at all.
+const isSvgImage = (el) => {
+  const src = el.getAttribute('src') || '';
+  return /^data:image\/svg\+xml/i.test(src) || /\.svgz?(?:[?#]|$)/i.test(src);
+};
+
+// Diagrams and pictures alone in their paragraph (or cell) go in as blocks; an icon or badge
+// inside a line of text stays inline at its own size.
+function isDisplay(el) {
+  if (el.closest('.math-block, .mermaid')) return true;
+  const tag = el.tagName.toLowerCase();
+  if (tag !== 'svg' && tag !== 'img') return false;
+  const alone = (parent, child) => [...parent.childNodes].every((n) => n === child || (n.nodeType === 3 && !n.textContent.trim()));
+  // look through a link or emphasis that holds only the picture
+  let node = el;
+  while (node.parentElement && /^(a|span|strong|b|em|i)$/i.test(node.parentElement.tagName) && alone(node.parentElement, node)) {
+    node = node.parentElement;
+  }
+  return !node.parentElement || alone(node.parentElement, node);
+}
+
+// WeChat will not run KaTeX's CSS or draw SVG — mermaid diagrams, raw <svg> in the Markdown
+// and .svg pictures — so all of them become PNG images.
 async function rasterize(host, css, fontSize) {
-  const targets = [...host.querySelectorAll('.math-block, .katex, .mermaid svg')].filter((el) => {
+  const targets = [...host.querySelectorAll('.math-block, .katex, svg, img')].filter((el) => {
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'img') return isSvgImage(el);
+    // KaTeX draws some symbols with <svg>; those go with their formula
+    if (tag === 'svg') return !el.parentElement?.closest('svg, .katex, .math-block');
     // a display block is captured whole, an inline formula on its own
     if (el.classList.contains('katex') && el.closest('.math-block')) return false;
     return true;
@@ -248,11 +275,12 @@ async function rasterize(host, css, fontSize) {
     if (!shot || !shot.url) return;
     const img = document.createElement('img');
     img.setAttribute('src', shot.url);
+    if (el.getAttribute('alt')) img.setAttribute('alt', el.getAttribute('alt'));
     // capturePage pixels are device pixels — pin the CSS size or the 3x image
     // would show up three times too large in the 公众号 editor
     const w = Math.min(shot.w, 677);
     const h = Math.round((shot.h * w) / shot.w);
-    const display = el.closest('.math-block') || el.tagName.toLowerCase() === 'svg';
+    const display = isDisplay(el);
     if (display) {
       img.setAttribute('style', `width:${w}px;max-width:100%;height:auto;display:block;margin:14px auto`);
     } else {
@@ -273,9 +301,10 @@ async function shoot(targets, css, fontSize, keys) {
   const clones = targets.map((el, i) => {
     const wrap = document.createElement('div');
     // display blocks need to be laid out at full width, inline maths at its natural size
-    const display = el.closest('.math-block') || el.tagName.toLowerCase() === 'svg';
-    wrap.style.cssText = display ? 'margin:10px 0' : 'margin:10px 0;line-height:1.9';
+    wrap.style.cssText = isDisplay(el) ? 'margin:10px 0' : 'margin:10px 0;line-height:1.9';
     const inner = el.cloneNode(true);
+    // a lazy picture below the fold of the offscreen window would never load
+    inner.removeAttribute('loading');
     // measure the element itself — the wrapper would report the full column width
     inner.setAttribute('data-wx', String(i));
     wrap.appendChild(inner);
@@ -323,24 +352,30 @@ function collectLinks(host, T, withRefs) {
   const notes = [];
   for (const a of [...host.querySelectorAll('a')]) {
     const href = a.getAttribute('href') || '';
-    const text = a.textContent || href;
-    if (!href || href.startsWith('#')) {
-      // in-page anchors do not survive the paste; keep the words, drop the jump
-      a.replaceWith(document.createTextNode(text));
-      continue;
+    // a linked picture (a badge, a logo) keeps the picture; its text would be empty
+    const picture = a.querySelector('img');
+    const text = a.textContent.trim() ? a.textContent : (picture && picture.getAttribute('alt')) || href;
+    let content;
+    if (picture) {
+      content = [...a.childNodes];
+    } else if (!href || href.startsWith('#')) {
+      content = [document.createTextNode(text)];
+    } else {
+      const span = document.createElement('span');
+      span.setAttribute('style', `color:${T.accent}`);
+      span.textContent = text;
+      content = [span];
     }
-    const span = document.createElement('span');
-    span.setAttribute('style', `color:${T.accent}`);
-    span.textContent = text;
-    if (!withRefs) {
-      a.replaceWith(span);
+    // in-page anchors do not survive the paste; keep the words, drop the jump
+    if (!href || href.startsWith('#') || !withRefs) {
+      a.replaceWith(...content);
       continue;
     }
     const n = notes.push({ href, text }) - 1;
     const sup = document.createElement('sup');
     sup.setAttribute('style', `font-size:11px;vertical-align:super;line-height:0;color:${T.accent};margin-left:1px`);
     sup.textContent = String(n + 1);
-    a.replaceWith(span, sup);
+    a.replaceWith(...content, sup);
   }
   return notes;
 }
@@ -349,6 +384,8 @@ const KEEP_ATTRS = new Set(['style', 'src', 'alt', 'colspan', 'rowspan', 'width'
 
 function flattenAttrs(root) {
   for (const el of [root, ...root.querySelectorAll('*')]) {
+    // an <svg> that could not be rasterised needs viewBox, d, fill… or it draws nothing
+    if (el.closest('svg')) continue;
     for (const attr of [...el.attributes]) {
       if (!KEEP_ATTRS.has(attr.name)) el.removeAttribute(attr.name);
     }

@@ -1177,42 +1177,75 @@ ${css || ''}</style>
   try {
     await win.loadFile(file);
     await win.webContents.executeJavaScript('document.fonts.ready.then(() => true)');
+    // pictures (an .svg file, a remote one) must have arrived before they are captured
+    await win.webContents.executeJavaScript(`Promise.race([
+      Promise.all([...document.images].map((im) => im.complete || new Promise((r) => { im.onload = im.onerror = r; }))),
+      new Promise((r) => setTimeout(r, 8000)),
+    ]).then(() => true)`);
     await new Promise((r) => setTimeout(r, 350));
-    const count = await win.webContents.executeJavaScript(`document.querySelectorAll('[data-wx]').length`);
+    const js = (code) => win.webContents.executeJavaScript(code);
+    const count = await js(`document.querySelectorAll('[data-wx]').length`);
     for (let i = 0; i < count; i++) {
-      let box = await win.webContents.executeJavaScript(`(() => {
+      const box = await js(`(() => {
         const el = document.querySelector('[data-wx="${i}"]');
         if (!el) return null;
         el.scrollIntoView({ block: 'center' });
         const b = el.getBoundingClientRect();
-        return { x: b.x, y: b.y, w: b.width, h: b.height };
+        return { x: b.x, y: b.y, top: b.top + scrollY, w: b.width, h: b.height, vh: innerHeight };
       })()`);
       if (!box) {
         out.push(null);
         continue;
       }
-      if (box.h > 1100) {
-        win.setContentSize(width, Math.min(Math.ceil(box.h) + 60, 3400));
-        await new Promise((r) => setTimeout(r, 200));
-        box = await win.webContents.executeJavaScript(`(() => {
-          const el = document.querySelector('[data-wx="${i}"]');
-          el.scrollIntoView({ block: 'center' });
-          const b = el.getBoundingClientRect();
-          return { x: b.x, y: b.y, w: b.width, h: b.height };
-        })()`);
-      }
-      const rect = {
-        x: Math.max(0, Math.floor(box.x) - 3),
-        y: Math.max(0, Math.floor(box.y) - 3),
-        width: Math.ceil(box.w) + 6,
-        height: Math.ceil(box.h) + 6,
-      };
-      if (rect.width < 2 || rect.height < 2) {
+      const x = Math.max(0, Math.floor(box.x) - 3);
+      const top = Math.max(0, Math.floor(box.top) - 3);
+      const w = Math.ceil(box.w) + 6;
+      const h = Math.ceil(box.h) + 6;
+      if (w < 2 || h < 2) {
         out.push(null);
         continue;
       }
-      const img = await win.webContents.capturePage(rect);
-      out.push(img.isEmpty() ? null : { url: img.toDataURL(), w: rect.width, h: rect.height });
+      if (h <= box.vh) {
+        const img = await win.webContents.capturePage({ x, y: Math.max(0, Math.floor(box.y) - 3), width: w, height: h });
+        out.push(img.isEmpty() ? null : { url: img.toDataURL(), w, h });
+        continue;
+      }
+      // Taller than the window — and Windows keeps even a hidden window within the screen, so
+      // growing it is no help: capture window-high slices from the top down and stack them.
+      const slices = [];
+      for (let from = 0; from < h; ) {
+        const scrolled = await js(`(window.scrollTo(0, ${top + from}), scrollY)`);
+        await new Promise((r) => setTimeout(r, 60));
+        const y = top + from - scrolled; // above 0 once the page cannot scroll any further
+        const height = Math.min(h - from, box.vh - y);
+        if (height <= 0) break;
+        const img = await win.webContents.capturePage({ x, y, width: w, height });
+        if (img.isEmpty()) break;
+        slices.push(img.toDataURL());
+        from += height;
+      }
+      if (!slices.length) {
+        out.push(null);
+        continue;
+      }
+      const url = await js(`(async () => {
+        const imgs = await Promise.all(${JSON.stringify(slices)}.map((src) => new Promise((resolve) => {
+          const im = new Image();
+          im.onload = () => resolve(im);
+          im.src = src;
+        })));
+        const canvas = document.createElement('canvas');
+        canvas.width = imgs[0].naturalWidth;
+        canvas.height = imgs.reduce((sum, im) => sum + im.naturalHeight, 0);
+        const g = canvas.getContext('2d');
+        let y = 0;
+        for (const im of imgs) {
+          g.drawImage(im, 0, y);
+          y += im.naturalHeight;
+        }
+        return canvas.toDataURL('image/png');
+      })()`);
+      out.push({ url, w, h });
     }
   } finally {
     win.destroy();
