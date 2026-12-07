@@ -5,7 +5,7 @@ import katex from 'katex';
 import { editorMermaid } from './mermaid-render.js';
 import { mdit } from './markdown.js';
 import { highlightCode, isDiagramLang } from './syntax.js';
-import { ctx, displaySrc, parseImageTag } from './paths.js';
+import { ctx, displaySrc, imagesEpoch, parseImageTag } from './paths.js';
 import { diagramSource } from './diagrams.js';
 import { renderTex, prepareTex } from './math.js';
 import { tr } from './i18n.js';
@@ -314,22 +314,27 @@ export class MathBlockWidget extends WidgetType {
   }
 }
 
+// The epoch of image reloads a table was drawn at: its source is unchanged when a picture in it
+// is edited on disk, so this is what makes it draw again (tables without images skip it).
+const tableImagesEpoch = (source) => (/!\[|<img\b/i.test(source) ? imagesEpoch() : 0);
+
 export class TableWidget extends WidgetType {
   constructor(source, block) {
     super();
     this.source = source;
     this.block = block;
+    this.epoch = tableImagesEpoch(source);
   }
 
   eq(other) {
-    return other.source === this.source && other.block.from === this.block.from;
+    return other.source === this.source && other.block.from === this.block.from && other.epoch === this.epoch;
   }
 
   toDOM(view) {
     const div = document.createElement('div');
     div.className = 'md-block md-table';
     try {
-      div.innerHTML = mdit.render(this.source);
+      div.innerHTML = mdit.render(this.source, { preview: true });
     } catch {
       div.textContent = this.source;
     }
@@ -424,6 +429,7 @@ export class EditableTableWidget extends WidgetType {
     this.block = block;
     this.source = block.body;
     this.key = 'tbl:' + block.from;
+    this.epoch = tableImagesEpoch(this.source);
   }
 
   get estimatedHeight() {
@@ -432,9 +438,12 @@ export class EditableTableWidget extends WidgetType {
 
   eq(other) {
     if (other.key !== this.key) return false;
+    const editing = !!(tableEditing && tableEditing.key === this.key);
+    // a reloaded image redraws the grid, but never under the caret of a cell being edited
+    if (other.epoch !== this.epoch && !editing) return false;
     if (other.source === this.source) return true;
     // our own keystroke produced this change — keep the live DOM (and the caret in it)
-    return !!(tableEditing && tableEditing.key === this.key && tableEditing.source === other.source);
+    return !!(editing && tableEditing.source === other.source);
   }
 
   ignoreEvent() {
@@ -573,7 +582,7 @@ export class EditableTableWidget extends WidgetType {
       const s = (raw || '').trim();
       if (!s) return '';
       try {
-        return mdit.renderInline(s, { docPath: ctx.docPath });
+        return mdit.renderInline(s, { docPath: ctx.docPath, preview: true });
       } catch {
         return mdit.utils.escapeHtml(raw);
       }

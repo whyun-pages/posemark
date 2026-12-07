@@ -77,6 +77,9 @@ export function resolveSrc(src, docPath = ctx.docPath) {
 // look. Each change bumps the file's version and the editor shows `file:///…?v=N`, which loads
 // the file again. Exports and copies keep the plain URL (`resolveSrc`).
 const imageVersions = new Map();
+// Goes up with every bump, so a widget that rendered images can tell it is out of date.
+let imageEpoch = 0;
+export const imagesEpoch = () => imageEpoch;
 
 // Key for one file on disk. Case-insensitive like Windows and macOS; on Linux two names that
 // differ only in case share a version, which at worst reloads an unchanged picture.
@@ -85,6 +88,7 @@ export const fileKey = (p) => norm(p).toLowerCase();
 export function bumpImageVersion(file) {
   const key = fileKey(file);
   imageVersions.set(key, (imageVersions.get(key) || 0) + 1);
+  imageEpoch++;
 }
 
 // The URL the editor puts on screen for an image source.
