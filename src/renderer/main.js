@@ -1,4 +1,4 @@
-﻿// Application shell: files, sidebar, outline, status bar, menu dispatch, export.
+// Application shell: files, sidebar, outline, status bar, menu dispatch, export.
 import { EditorView } from '@codemirror/view';
 import { syntaxTree, ensureSyntaxTree } from '@codemirror/language';
 import { editorMermaid } from './mermaid-render.js';
@@ -40,7 +40,7 @@ import { tr, watchDom, setLanguage, currentLanguage, LANGUAGES } from './i18n.js
 import { resolveExportSettings, exportVars, expandVars, pdfOptions, pdfCss, pdfInfo, outlineHtml, OUTLINE_CSS, PAPER_SIZES } from './export-settings.js';
 import { buildWeChatFragment } from './wechat.js';
 import { renderWeChatPanel, wechatStyleFrom } from './wechat-prefs.js';
-import { basename, dirOf, resolveFile, imageMarkdownPath, imageFolderFor, parseImageTag, isAbsolutePath, joinDir, fileKey, bumpImageVersion } from './paths.js';
+import { basename, dirOf, resolveFile, imageMarkdownPath, imageFolderFor, parseImageTag, isAbsolutePath, joinDir, fileKey, bumpImageVersion, displaySrc } from './paths.js';
 import { buildOutlineTree, currentHeadingIndex, outlineMatches, outlineKeys } from './outline.js';
 import { countText, readingTime, formatReadingTime } from './wordcount.js';
 import { fileTreeIcon, treeIcon, disclosureIcon } from './tree-icons.js';
@@ -85,6 +85,8 @@ const S = {
   draftPending: false,
   // front matter keys that steer images: typora-copy-images-to, typora-root-url
   docMeta: { copyTo: '', rootUrl: '' },
+  // a picture from the file tree shown over the document: { path, fit, w, h, size, siblings }
+  image: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -118,11 +120,13 @@ async function renderTheme(forceId) {
 // document lifecycle
 // ---------------------------------------------------------------------------
 function updateTitle() {
-  const name = S.path ? basename(S.path) : 'Untitled';
+  const docName = S.path ? basename(S.path) : 'Untitled';
+  // the image view names its picture; the window still stands for the document
+  const name = S.image ? basename(S.image.path) : docName;
   $('#doc-title').textContent = name;
-  $('#dirty-dot').hidden = !S.dirty;
+  $('#dirty-dot').hidden = !S.dirty || !!S.image;
   document.title = `${name} — Posemark`;
-  window.ink.setState({ path: S.path, title: name, dirty: S.dirty });
+  window.ink.setState({ path: S.path, title: docName, dirty: S.dirty });
   syncDocWatch();
 }
 
@@ -205,6 +209,11 @@ function followPathChange(oldPath, newPath) {
     updateTitle();
   }
   if (S.folder && underPath(S.folder, oldPath)) S.folder = newPath + norm(S.folder).slice(norm(oldPath).length);
+  if (S.image && underPath(S.image.path, oldPath)) {
+    S.image.path = newPath + norm(S.image.path).slice(norm(oldPath).length);
+    renderImageView();
+    updateTitle();
+  }
 }
 
 // Collapsed outline headings are remembered per document.
@@ -214,6 +223,14 @@ function loadOutlineState() {
 }
 
 async function openPath(p) {
+  if (S.image) {
+    closeImageView({ focus: false });
+    // the document under the picture: just show it again
+    if (samePath(p, S.path)) {
+      S.view.focus();
+      return;
+    }
+  }
   if (S.dirty) {
     const ok = await maybeSaveBeforeSwitch();
     if (!ok) return;
@@ -245,6 +262,7 @@ async function openPath(p) {
 }
 
 async function newDocument() {
+  closeImageView({ focus: false });
   if (S.dirty) {
     const ok = await maybeSaveBeforeSwitch();
     if (!ok) return;
@@ -456,6 +474,7 @@ async function openDrafts() {
 // Bring a draft back into this window: it becomes the (dirty) document, attached to its
 // original file when that still exists.
 async function restoreDraft(d) {
+  closeImageView({ focus: false });
   let draft;
   try {
     draft = await window.ink.draftRead(d.id);
@@ -728,7 +747,7 @@ const underPath = (child, parent) => {
 
 function highlightTreeSelection() {
   document.querySelectorAll('.tree-item.file, .list-item').forEach((el) => {
-    el.classList.toggle('active', samePath(el.dataset.path, S.path));
+    el.classList.toggle('active', samePath(el.dataset.path, S.image ? S.image.path : S.path));
   });
 }
 
@@ -1001,6 +1020,7 @@ function treeViewMenuItems() {
     { label: 'Descending', hint: check(S.config.treeSortDesc), run: () => setTree({ treeSortDesc: !S.config.treeSortDesc }) },
     '-',
     { label: 'Show Hidden Files', hint: check(S.config.treeShowHidden), run: () => setTree({ treeShowHidden: !S.config.treeShowHidden }) },
+    { label: 'Show Images', hint: check(S.config.treeShowImages !== false), run: () => setTree({ treeShowImages: S.config.treeShowImages === false }) },
     { label: 'Show All File Types', hint: check(S.config.treeShowAllFiles), run: () => setTree({ treeShowAllFiles: !S.config.treeShowAllFiles }) },
     '-',
     { label: 'Refresh', run: () => refreshTree() },
@@ -1336,6 +1356,8 @@ function onTreeChanged({ paths = [] } = {}) {
   // only when a picture or clip changed: notes, folders and temp files cost nothing here
   const media = paths.filter((p) => IMAGE_EXT.test(p) || MEDIA_EXT.test(p));
   if (media.length) refreshChangedImages({ paths: media });
+  // the picture in the image view was edited, replaced or removed
+  if (S.image && paths.some((p) => underPath(S.image.path, p) || samePath(p, dirOf(S.image.path)))) renderImageView();
 }
 
 async function renderTree() {
@@ -1360,7 +1382,7 @@ async function fillTree(dir, container) {
   }
   for (const entry of entries) {
     const row = document.createElement('div');
-    row.className = `tree-item ${entry.dir ? 'dir' : 'file'}${entry.markdown === false ? ' other' : ''}`;
+    row.className = `tree-item ${entry.dir ? 'dir' : 'file'}${entry.image ? ' image' : entry.markdown === false ? ' other' : ''}`;
     row.dataset.path = entry.path;
     row.draggable = true;
     row.title = entry.name;
@@ -1406,6 +1428,9 @@ async function fillTree(dir, container) {
       });
       // folders that were open before a refresh stay open
       if (S.expanded.has(norm(entry.path).toLowerCase())) await open();
+    } else if (entry.image) {
+      // pictures show in the image view, over the document
+      row.addEventListener('click', () => openImageView(entry.path));
     } else if (entry.markdown === false) {
       // non-Markdown files (when "show all file types" is on) open in their own app
       row.title = 'Open with the default application';
@@ -1833,6 +1858,7 @@ async function runReplace(mode) {
 }
 
 async function openSearchHit(hit) {
+  closeImageView({ focus: false });
   if (!samePath(hit.path, S.path)) {
     await openPath(hit.path);
     if (!samePath(hit.path, S.path)) return; // the switch was cancelled
@@ -2014,6 +2040,7 @@ const PREF_SECTIONS = [
           },
           { key: 'treeSortDesc', label: 'Descending order', type: 'bool' },
           { key: 'treeShowHidden', label: 'Show hidden files and folders', type: 'bool' },
+          { key: 'treeShowImages', label: 'Show images', type: 'bool', hint: 'Pictures open in the image view; Esc returns to the document' },
           { key: 'treeShowAllFiles', label: 'Show all file types', type: 'bool', hint: 'Other files open in their default application' },
         ],
       },
@@ -2586,7 +2613,7 @@ async function setPref(key, value) {
 
 const PREVIEW_KEYS = ['emoji', 'githubAlerts', 'strictMode', 'inlineMath', 'lineNumbersInCode', 'codeWrap', 'mathNumbering', 'mathPhysics', 'mermaidTheme', 'mermaidSequenceNumbers', 'mermaidFlowchartCurve'];
 const MERMAID_KEYS = ['mermaidTheme', 'mermaidSequenceNumbers', 'mermaidFlowchartCurve'];
-const TREE_KEYS = ['treeSort', 'treeSortDesc', 'treeShowHidden', 'treeShowAllFiles'];
+const TREE_KEYS = ['treeSort', 'treeSortDesc', 'treeShowHidden', 'treeShowAllFiles', 'treeShowImages'];
 const THEME_KEYS = ['theme', 'themeDark', 'themeFollowSystem'];
 let appliedConfig = null;
 
@@ -3183,7 +3210,9 @@ async function refreshChangedImages({ paths = null, force = false, onlyNew = fal
     const mtime = stats[i] && !stats[i].dir ? stats[i].mtime : 0;
     const seen = imageStamps.get(key);
     imageStamps.set(key, mtime);
-    if (force || paths || (seen !== undefined && seen !== mtime)) {
+    // On Windows the watcher also reports a picture that was only read (last access time), so
+    // a reported file counts as changed only when its modification time moved.
+    if (force || (seen !== undefined ? seen !== mtime : !!paths)) {
       bumpImageVersion(file);
       reloaded++;
     }
@@ -3195,6 +3224,192 @@ async function refreshChangedImages({ paths = null, force = false, onlyNew = fal
 async function reloadImages() {
   const n = await refreshChangedImages({ force: true });
   flashMessage(n ? `Reloaded ${n} image${n > 1 ? 's' : ''}` : 'No local images in this document');
+}
+
+// ---------------------------------------------------------------------------
+// image view: a picture picked in the file tree, shown in place of the document
+// ---------------------------------------------------------------------------
+// The document stays loaded underneath, unsaved edits included. While the picture is up the
+// editor cannot take focus and editing commands are ignored; Esc, the × button or opening any
+// document brings it back.
+const IMAGE_VIEW_BLOCKED = /^(para|fmt|image):|^edit:(?!findInFiles$)|^view:(sourceMode|focusMode|typewriterMode)$/;
+
+async function openImageView(file) {
+  const first = !S.image;
+  S.image = { path: file, fit: S.image ? S.image.fit : true };
+  if (first) {
+    closeCtxMenu();
+    $('#image-view').hidden = false;
+    $('#editor').inert = true;
+    document.body.classList.add('image-viewing');
+  }
+  updateTitle();
+  highlightTreeSelection();
+  // after the tree row has handled the click, so the arrow keys move between pictures
+  setTimeout(() => S.image && $('#iv-stage').focus(), 0);
+  await renderImageView();
+}
+
+function closeImageView({ focus = true } = {}) {
+  if (!S.image) return;
+  S.image = null;
+  $('#image-view').hidden = true;
+  $('#iv-img').removeAttribute('src');
+  $('#editor').inert = false;
+  document.body.classList.remove('image-viewing');
+  updateTitle();
+  highlightTreeSelection();
+  if (focus) S.view.focus();
+}
+
+// The pictures next to this one, in the order the tree lists them.
+async function imageSiblings(file) {
+  try {
+    const entries = await window.ink.readDir(dirOf(file));
+    const list = entries.filter((e) => e.image).map((e) => e.path);
+    return list.some((p) => samePath(p, file)) ? list : [file];
+  } catch {
+    return [file];
+  }
+}
+
+function formatBytes(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function updateImageStat() {
+  const view = S.image;
+  if (!view) return;
+  const parts = [];
+  if (view.w) parts.push(`${view.w} × ${view.h}`);
+  if (view.size != null) parts.push(formatBytes(view.size));
+  parts.push((/\.([^./\\]+)$/.exec(view.path) || ['', ''])[1].toUpperCase());
+  $('#stat-image').textContent = parts.filter(Boolean).join(' · ');
+}
+
+function applyImageFit() {
+  const view = S.image;
+  if (!view) return;
+  $('#iv-stage').classList.toggle('fit', view.fit);
+  // an SVG with only a viewBox has no size of its own: it fills the stage either way
+  $('#iv-img').classList.toggle('no-size', !view.w);
+  $('#iv-fit').textContent = view.fit ? 'Actual Size' : 'Fit to Window';
+}
+
+function toggleImageFit() {
+  if (!S.image) return;
+  S.image.fit = !S.image.fit;
+  applyImageFit();
+}
+
+// (Re)draw the picture: on opening, and when the file or its folder changed on disk.
+async function renderImageView() {
+  const view = S.image;
+  if (!view) return;
+  const file = view.path;
+  const img = $('#iv-img');
+  const msg = $('#iv-msg');
+  $('#iv-name').textContent = basename(file);
+  $('#iv-name').title = file;
+  const [st, siblings] = await Promise.all([window.ink.stat(file), imageSiblings(file)]);
+  if (S.image !== view) return; // another picture was picked meanwhile
+  view.siblings = siblings;
+  const idx = siblings.findIndex((p) => samePath(p, file));
+  $('#iv-pos').textContent = siblings.length > 1 && idx >= 0 ? `${idx + 1} / ${siblings.length}` : '';
+  $('#iv-prev').disabled = $('#iv-next').disabled = siblings.length < 2;
+  $('#iv-insert').disabled = !st;
+  if (!st) {
+    img.hidden = true;
+    img.removeAttribute('src');
+    msg.hidden = false;
+    msg.textContent = 'This file no longer exists';
+    view.w = view.h = 0;
+    view.size = null;
+    updateImageStat();
+    return;
+  }
+  // edited since it was last shown: a new version, or Chromium would keep the cached picture
+  const key = fileKey(file);
+  const seen = imageStamps.get(key);
+  imageStamps.set(key, st.mtime);
+  if (seen !== undefined && seen !== st.mtime) bumpImageVersion(file);
+  view.size = st.size;
+  const url = displaySrc(file);
+  const loaded = () => {
+    if (S.image !== view) return;
+    view.w = img.naturalWidth;
+    view.h = img.naturalHeight;
+    updateImageStat();
+    applyImageFit();
+  };
+  img.onload = loaded;
+  img.onerror = () => {
+    if (S.image !== view) return;
+    img.hidden = true;
+    msg.hidden = false;
+    msg.textContent = 'This picture cannot be shown here';
+  };
+  msg.hidden = true;
+  img.hidden = false;
+  img.alt = basename(file);
+  if (img.getAttribute('src') === url && img.complete && img.naturalWidth) loaded();
+  else {
+    view.w = view.h = 0;
+    img.setAttribute('src', url);
+  }
+  updateImageStat();
+  applyImageFit();
+}
+
+function stepImage(delta) {
+  const view = S.image;
+  if (!view || !view.siblings || view.siblings.length < 2) return;
+  const n = view.siblings.length;
+  const idx = Math.max(0, view.siblings.findIndex((p) => samePath(p, view.path)));
+  openImageView(view.siblings[(idx + delta + n) % n]);
+}
+
+// `![…](…)` for the picture at the caret of the document underneath, by the insert policy.
+async function insertViewedImage() {
+  if (!S.image) return;
+  const file = S.image.path;
+  const pos = S.view.state.selection.main.head;
+  closeImageView();
+  await insertImageFromPath(file, pos);
+}
+
+function wireImageView() {
+  $('#iv-close').addEventListener('click', () => closeImageView());
+  $('#iv-prev').addEventListener('click', () => stepImage(-1));
+  $('#iv-next').addEventListener('click', () => stepImage(1));
+  $('#iv-fit').addEventListener('click', () => toggleImageFit());
+  $('#iv-img').addEventListener('click', () => toggleImageFit());
+  $('#iv-insert').addEventListener('click', () => insertViewedImage());
+  $('#iv-external').addEventListener('click', () => S.image && window.ink.openPath(S.image.path));
+  // headings in the outline belong to the document
+  $('#outline').addEventListener('click', () => closeImageView({ focus: false }), true);
+  document.addEventListener('keydown', (e) => {
+    if (!S.image || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (document.querySelector('.modal:not([hidden]), .ctx-menu')) return;
+    const active = document.activeElement;
+    if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeImageView();
+      return;
+    }
+    // the tree keeps its own arrow keys; at actual size they scroll the picture
+    if (!active || !active.closest('#iv-stage') || !S.image.fit) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+      e.preventDefault();
+      stepImage(-1);
+    } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown') {
+      e.preventDefault();
+      stepImage(1);
+    }
+  });
 }
 
 function rewriteImageAt(from, to, newSrc) {
@@ -3781,6 +3996,7 @@ async function boot() {
   });
   applyRuntimeConfig();
   wireImageDrop();
+  wireImageView();
   wireImageMenu();
   wirePaste();
   wireTree();
@@ -3799,6 +4015,7 @@ async function boot() {
     checkExternalChange();
     syncDocWatch();
     refreshChangedImages(); // e.g. back from an image editor
+    if (S.image) renderImageView();
   });
 
   // initial document: the file / folder this window was opened for (main applies the
@@ -3874,6 +4091,8 @@ async function boot() {
   initResizer();
 
   window.ink.onCommand((id, payload) => {
+    // the document is hidden under a picture: do not edit what cannot be seen
+    if (S.image && IMAGE_VIEW_BLOCKED.test(id)) return;
     const fn = commands[id];
     if (fn) {
       try {

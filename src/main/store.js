@@ -47,6 +47,7 @@ const DEFAULTS = {
   treeSortDesc: false,
   treeShowHidden: false,
   treeShowAllFiles: false,
+  treeShowImages: true, // pictures in the tree, shown in the image view when clicked
   // Copy for WeChat style (see WECHAT_DEFAULTS in src/renderer/wechat.js)
   wechatTheme: 'current',
   wechatFontSize: 16,

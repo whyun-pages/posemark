@@ -92,6 +92,23 @@
     <main id="main">
       <div id="editor-host">
         <div id="editor"></div>
+        <div id="image-view" class="image-view" hidden>
+          <div class="iv-bar">
+            <button class="mini-btn" id="iv-prev" title="Previous image (←)">‹</button>
+            <span id="iv-pos" class="iv-pos no-i18n"></span>
+            <button class="mini-btn" id="iv-next" title="Next image (→)">›</button>
+            <span id="iv-name" class="iv-name no-i18n"></span>
+            <span class="grow"></span>
+            <button class="pref-btn" id="iv-fit">Actual Size</button>
+            <button class="pref-btn" id="iv-insert">Insert into Document</button>
+            <button class="pref-btn" id="iv-external">Open with Default App</button>
+            <button class="mini-btn" id="iv-close" title="Back to the document (Esc)">×</button>
+          </div>
+          <div id="iv-stage" class="iv-stage fit" tabindex="-1">
+            <img id="iv-img" alt="" draggable="false" />
+            <div id="iv-msg" class="iv-msg" hidden></div>
+          </div>
+        </div>
       </div>
       <div id="statusbar">
         <button id="stat-words" class="stat-btn" title="Word count (Ctrl+Shift+W)">0 words</button>
@@ -102,6 +119,7 @@
         <span id="stat-mode" class="stat-muted"></span>
         <span id="stat-cursor" class="stat-muted"></span>
         <span id="stat-encoding">UTF-8</span>
+        <span id="stat-image" class="no-i18n"></span>
       </div>
       <div id="wordcount" class="wordcount" hidden></div>
     </main>
