@@ -240,6 +240,9 @@ Right-click anything in the file tree for new file / new folder / rename / trash
 - **The folder is watched**: files created, renamed or removed outside the app show up in the tree,
   and if the open document is rewritten on disk it is reloaded in place (unless you have unsaved edits,
   in which case you get a notice instead)
+- **Images edited elsewhere are shown again from disk**: a picture changed inside the watched folder
+  updates right away; images outside it are checked when you switch back to the window. View ›
+  Reload Images (or Reload Image on an image's right-click menu) forces it
 - **Search in folder** (`Ctrl+Shift+F`, the Search tab): matches grouped by file with the line number,
   case / whole word / regex toggles; clicking a hit opens the file and selects the match
 - **File tree operations**: right-click a row (or the sidebar background) for New File, New Folder,

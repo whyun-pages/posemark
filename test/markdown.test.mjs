@@ -105,3 +105,19 @@ test('preserveLineBreaks keeps single line breaks on export', async () => {
     ctx.config.preserveLineBreaks = false;
   }
 });
+
+test('images in the editor preview carry the reload version; exports keep plain URLs', async () => {
+  const { bumpImageVersion, imagesEpoch } = await import('../src/renderer/paths.js');
+  const { mdit } = await import('../src/renderer/markdown.js');
+  const table = '| a |\n| --- |\n| ![x](tbl/pic.png) <img src="tbl/pic.png" width="40"> |';
+  const env = { docPath: 'C:/t/doc.md' };
+  const before = imagesEpoch();
+  bumpImageVersion('C:/t/tbl/pic.png');
+  assert.equal(imagesEpoch(), before + 1);
+  const preview = mdit.render(table, { ...env, preview: true });
+  assert.equal((preview.match(/src="file:\/\/\/C:\/t\/tbl\/pic\.png\?v=1"/g) || []).length, 2);
+  assert.match(mdit.renderInline('![x](tbl/pic.png)', { ...env, preview: true }), /pic\.png\?v=1/);
+  // export / copy rendering never sees the version
+  assert.doesNotMatch(mdit.render(table, { ...env }), /\?v=/);
+  assert.doesNotMatch(renderFragment(table, env), /\?v=/);
+});

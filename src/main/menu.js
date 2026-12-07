@@ -204,6 +204,7 @@ function buildMenu(opts) {
         item('Toggle Fullscreen', 'view:fullscreen', 'F11'),
         item('Always on Top', 'view:alwaysOnTop', 'CmdOrCtrl+Shift+P'),
         { type: 'separator' },
+        item('Reload Images', 'view:reloadImages'),
         item('Reload', 'view:reload', 'CmdOrCtrl+R'),
         ...(isDev ? [{ role: 'toggleDevTools' }] : []),
       ],

@@ -3,7 +3,7 @@ import MarkdownIt from 'markdown-it';
 import { full as emojiPlugin } from 'markdown-it-emoji';
 import katex from 'katex';
 import { highlightCode, isDiagramLang } from './syntax.js';
-import { ctx, resolveSrc } from './paths.js';
+import { ctx, resolveSrc, displaySrc } from './paths.js';
 import { diagramSource } from './diagrams.js';
 import { renderTex, numberEquations, prepareTex, labelsOf, renderRefText } from './math.js';
 
@@ -400,6 +400,10 @@ mdit.renderer.rules.heading_open = (tokens, idx) => {
   return `<${token.tag}${mdit.renderer.renderAttrs(token)}>`;
 };
 
+// The editor renders tables with `{ preview: true }` and gets versioned URLs, so a picture
+// edited on disk shows again (see displaySrc); exports and copies keep the plain URL.
+const srcFor = (src, env) => (env && env.preview ? displaySrc : resolveSrc)(src, env && env.docPath);
+
 // Raw HTML (`<img src="a.png" width="320">`, `<video src="clip.mp4">`) keeps its attributes but
 // the relative source has to be resolved like a Markdown image's.
 const SRC_TAG_RE = /(<(?:img|video|audio|source)\b[^>]*?\ssrc\s*=\s*)("([^"]*)"|'([^']*)')/gi;
@@ -407,7 +411,7 @@ function resolveHtmlSources(html, env) {
   return html.replace(SRC_TAG_RE, (m, head, quoted, dq, sq) => {
     const src = dq ?? sq ?? '';
     const q = quoted[0];
-    return `${head}${q}${resolveSrc(src, env && env.docPath)}${q}`;
+    return `${head}${q}${srcFor(src, env)}${q}`;
   });
 }
 for (const kind of ['html_inline', 'html_block']) {
@@ -427,7 +431,7 @@ mdit.renderer.rules.image = (tokens, idx, options, env, self) => {
     token.attrSet('width', size[2]);
     if (size[3]) token.attrSet('height', size[3]);
   }
-  if (src) token.attrSet('src', resolveSrc(src, env && env.docPath));
+  if (src) token.attrSet('src', srcFor(src, env));
   token.attrSet('loading', 'lazy');
   return defaultImage(tokens, idx, options, env, self);
 };
