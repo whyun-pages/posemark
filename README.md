@@ -235,8 +235,12 @@ Right-click anything in the file tree for new file / new folder / rename / trash
 
 - Open file / open folder, file tree with expand-collapse, quick open (`Ctrl+P`), recent files
 - **File tree sorting and filters** (the `⋯` button or the sidebar's right-click menu): natural / name /
-  modified / created order, ascending or descending, show hidden files, show all file types (other
-  files open in their default app)
+  modified / created order, ascending or descending, show hidden files, show images, show all file
+  types (other files open in their default app)
+- **Image view**: pictures are listed in the file tree; clicking one shows it in place of the
+  document, which stays open underneath with its unsaved edits. Fit to window or actual size,
+  `←` / `→` for the other pictures in the folder, Insert into Document puts it at the caret, and
+  `Esc` (or opening any document) goes back. A picture edited on disk updates while it is shown
 - **The folder is watched**: files created, renamed or removed outside the app show up in the tree,
   and if the open document is rewritten on disk it is reloaded in place (unless you have unsaved edits,
   in which case you get a notice instead)

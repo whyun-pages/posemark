@@ -576,6 +576,7 @@ async function dirEntries(dir) {
   const items = await fsp.readdir(dir, { withFileTypes: true });
   const showHidden = !!cfg('treeShowHidden');
   const allFiles = !!cfg('treeShowAllFiles');
+  const showImages = cfg('treeShowImages') !== false;
   const sort = cfg('treeSort') || 'natural';
   const needStat = sort === 'mtime' || sort === 'ctime';
   const out = [];
@@ -583,8 +584,10 @@ async function dirEntries(dir) {
     if (!showHidden && hiddenName(it.name)) continue;
     const full = path.join(dir, it.name);
     const isDir = it.isDirectory();
-    if (!isDir && !allFiles && !isMarkdownName(it.name)) continue;
-    const entry = { name: it.name, path: full, dir: isDir, markdown: isDir || isMarkdownName(it.name) };
+    const image = !isDir && images.isImageName(it.name);
+    if (!isDir && !allFiles && !isMarkdownName(it.name) && !(showImages && image)) continue;
+    // pictures open in the image view inside the window, other files in their own app
+    const entry = { name: it.name, path: full, dir: isDir, markdown: isDir || isMarkdownName(it.name), image };
     if (needStat) {
       try {
         const st = await fsp.stat(full);

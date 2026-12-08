@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dirOf, toFileUrl, resolveSrc, basename, displaySrc, bumpImageVersion, ctx } from '../src/renderer/paths.js';
+import { dirOf, toFileUrl, resolveSrc, basename, displaySrc, displayFile, bumpImageVersion, ctx } from '../src/renderer/paths.js';
 
 test('dirOf normalises separators and returns the parent directory', () => {
   assert.equal(dirOf('C:\\docs\\note.md'), 'C:/docs');
@@ -70,4 +70,19 @@ test('displaySrc versions an image after it changes on disk; exports keep the pl
   bumpImageVersion('C:/notes/what?.png');
   assert.equal(displaySrc('what?.png', doc), 'file:///C:/notes/what%3F.png?v=1');
   assert.equal(ctx.rootUrl, null);
+});
+
+test('displayFile takes an absolute path as it is: the document root does not apply', () => {
+  ctx.rootUrl = '/home/me/site/static';
+  try {
+    // a Markdown "/pic.png" is site-root relative...
+    assert.equal(displaySrc('/pic.png', '/home/me/site/a.md'), 'file:///home/me/site/static/pic.png');
+    // ...but a file picked in the tree is already absolute
+    assert.equal(displayFile('/home/me/site/static/pic.png'), 'file:///home/me/site/static/pic.png');
+    bumpImageVersion('/home/me/site/static/pic.png');
+    assert.equal(displayFile('/home/me/site/static/pic.png'), 'file:///home/me/site/static/pic.png?v=1');
+    assert.equal(displayFile('C:\\pics\\a b.png'), 'file:///C:/pics/a%20b.png');
+  } finally {
+    ctx.rootUrl = null;
+  }
 });
