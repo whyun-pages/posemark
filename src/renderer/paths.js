@@ -91,13 +91,19 @@ export function bumpImageVersion(file) {
   imageEpoch++;
 }
 
-// The URL the editor puts on screen for an image source.
-export function displaySrc(src, docPath = ctx.docPath) {
-  const url = resolveSrc(src, docPath);
-  const file = resolveFile(src, docPath, ctx.rootUrl);
+const withVersion = (url, file) => {
   const version = file ? imageVersions.get(fileKey(file)) : 0;
   return version ? `${url}?v=${version}` : url;
+};
+
+// The URL the editor puts on screen for an image source.
+export function displaySrc(src, docPath = ctx.docPath) {
+  return withVersion(resolveSrc(src, docPath), resolveFile(src, docPath, ctx.rootUrl));
 }
+
+// The same for a file on disk given by its absolute path (the image view): no Markdown
+// resolving, so the document's `typora-root-url` does not apply to `/home/…` paths.
+export const displayFile = (file) => withVersion(toFileUrl(file), file);
 
 export function basename(p) {
   if (!p) return '';

@@ -40,7 +40,7 @@ import { tr, watchDom, setLanguage, currentLanguage, LANGUAGES } from './i18n.js
 import { resolveExportSettings, exportVars, expandVars, pdfOptions, pdfCss, pdfInfo, outlineHtml, OUTLINE_CSS, PAPER_SIZES } from './export-settings.js';
 import { buildWeChatFragment } from './wechat.js';
 import { renderWeChatPanel, wechatStyleFrom } from './wechat-prefs.js';
-import { basename, dirOf, resolveFile, imageMarkdownPath, imageFolderFor, parseImageTag, isAbsolutePath, joinDir, fileKey, bumpImageVersion, displaySrc } from './paths.js';
+import { basename, dirOf, resolveFile, imageMarkdownPath, imageFolderFor, parseImageTag, isAbsolutePath, joinDir, fileKey, bumpImageVersion, displaySrc, displayFile } from './paths.js';
 import { buildOutlineTree, currentHeadingIndex, outlineMatches, outlineKeys } from './outline.js';
 import { countText, readingTime, formatReadingTime } from './wordcount.js';
 import { fileTreeIcon, treeIcon, disclosureIcon } from './tree-icons.js';
@@ -1356,8 +1356,14 @@ function onTreeChanged({ paths = [] } = {}) {
   // only when a picture or clip changed: notes, folders and temp files cost nothing here
   const media = paths.filter((p) => IMAGE_EXT.test(p) || MEDIA_EXT.test(p));
   if (media.length) refreshChangedImages({ paths: media });
-  // the picture in the image view was edited, replaced or removed
-  if (S.image && paths.some((p) => underPath(S.image.path, p) || samePath(p, dirOf(S.image.path)))) renderImageView();
+  if (S.image) {
+    const file = S.image.path;
+    const dir = dirOf(file);
+    // the picture in the image view was edited, replaced or removed
+    if (paths.some((p) => underPath(file, p) || samePath(p, dir))) renderImageView();
+    // another picture next to it came or went: the previous / next list
+    else if (media.some((p) => IMAGE_EXT.test(p) && samePath(dirOf(p), dir))) scheduleImageSiblings();
+  }
 }
 
 async function renderTree() {
@@ -2827,6 +2833,7 @@ const commands = {
     }
     if (res) {
       if (S.dirty && !(await maybeSaveBeforeSwitch())) return;
+      closeImageView({ focus: false });
       if (!S.folder) await setFolder(dirOf(res.path), { persist: false });
       noteClosed(S.path, res.path);
       await clearDraft();
@@ -3304,6 +3311,24 @@ function toggleImageFit() {
   applyImageFit();
 }
 
+// "3 / 7" and the previous / next buttons
+function showImageSiblings(view, siblings) {
+  view.siblings = siblings;
+  const idx = siblings.findIndex((p) => samePath(p, view.path));
+  $('#iv-pos').textContent = siblings.length > 1 && idx >= 0 ? `${idx + 1} / ${siblings.length}` : '';
+  $('#iv-prev').disabled = $('#iv-next').disabled = siblings.length < 2;
+}
+
+// Another picture in the folder was added, removed or renamed: only the list changes, the
+// picture on screen is left alone.
+async function refreshImageSiblings() {
+  const view = S.image;
+  if (!view) return;
+  const siblings = await imageSiblings(view.path);
+  if (S.image === view) showImageSiblings(view, siblings);
+}
+const scheduleImageSiblings = debounce(() => refreshImageSiblings(), 250);
+
 // (Re)draw the picture: on opening, and when the file or its folder changed on disk.
 async function renderImageView() {
   const view = S.image;
@@ -3315,10 +3340,7 @@ async function renderImageView() {
   $('#iv-name').title = file;
   const [st, siblings] = await Promise.all([window.ink.stat(file), imageSiblings(file)]);
   if (S.image !== view) return; // another picture was picked meanwhile
-  view.siblings = siblings;
-  const idx = siblings.findIndex((p) => samePath(p, file));
-  $('#iv-pos').textContent = siblings.length > 1 && idx >= 0 ? `${idx + 1} / ${siblings.length}` : '';
-  $('#iv-prev').disabled = $('#iv-next').disabled = siblings.length < 2;
+  showImageSiblings(view, siblings);
   $('#iv-insert').disabled = !st;
   if (!st) {
     img.hidden = true;
@@ -3336,7 +3358,7 @@ async function renderImageView() {
   imageStamps.set(key, st.mtime);
   if (seen !== undefined && seen !== st.mtime) bumpImageVersion(file);
   view.size = st.size;
-  const url = displaySrc(file);
+  const url = displayFile(file);
   const loaded = () => {
     if (S.image !== view) return;
     view.w = img.naturalWidth;
@@ -3368,7 +3390,12 @@ function stepImage(delta) {
   if (!view || !view.siblings || view.siblings.length < 2) return;
   const n = view.siblings.length;
   const idx = Math.max(0, view.siblings.findIndex((p) => samePath(p, view.path)));
-  openImageView(view.siblings[(idx + delta + n) % n]);
+  const next = view.siblings[(idx + delta + n) % n];
+  // F2 / Delete act on the tree selection: keep it on the picture on screen, or on nothing
+  const row = [...$('#filetree').querySelectorAll('.tree-item.file')].find((el) => samePath(el.dataset.path, next));
+  selectTreeRow(row || null);
+  row?.scrollIntoView({ block: 'nearest' });
+  openImageView(next);
 }
 
 // `![…](…)` for the picture at the caret of the document underneath, by the insert policy.
