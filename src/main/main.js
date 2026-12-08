@@ -1172,7 +1172,14 @@ ${css || ''}</style>
 </head><body>${html}</body></html>`;
   await fsp.writeFile(file, page, 'utf8');
 
-  const win = new BrowserWindow({ width, height: 1200, show: false, backgroundColor: '#ffffff' });
+  const win = new BrowserWindow({
+    width,
+    height: 1200,
+    show: false,
+    backgroundColor: '#ffffff',
+    // a hidden window must keep producing frames, or the scrolled position never shows up
+    webPreferences: { backgroundThrottling: false },
+  });
   const out = [];
   try {
     await win.loadFile(file);
@@ -1184,6 +1191,14 @@ ${css || ''}</style>
     ]).then(() => true)`);
     await new Promise((r) => setTimeout(r, 350));
     const js = (code) => win.webContents.executeJavaScript(code);
+    // capturePage takes the last frame the compositor drew: right after a scroll that can still
+    // be the old position, and the shot would show the picture that was there before. Wait for
+    // two frames (with a timeout, should frames stall) so the new position is on screen.
+    const settle = () =>
+      js(`new Promise((r) => {
+        setTimeout(r, 400);
+        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 16)));
+      })`);
     const count = await js(`document.querySelectorAll('[data-wx]').length`);
     for (let i = 0; i < count; i++) {
       const box = await js(`(() => {
@@ -1206,6 +1221,7 @@ ${css || ''}</style>
         continue;
       }
       if (h <= box.vh) {
+        await settle();
         const img = await win.webContents.capturePage({ x, y: Math.max(0, Math.floor(box.y) - 3), width: w, height: h });
         out.push(img.isEmpty() ? null : { url: img.toDataURL(), w, h });
         continue;
@@ -1215,7 +1231,7 @@ ${css || ''}</style>
       const slices = [];
       for (let from = 0; from < h; ) {
         const scrolled = await js(`(window.scrollTo(0, ${top + from}), scrollY)`);
-        await new Promise((r) => setTimeout(r, 60));
+        await settle();
         const y = top + from - scrolled; // above 0 once the page cannot scroll any further
         const height = Math.min(h - from, box.vh - y);
         if (height <= 0) break;
