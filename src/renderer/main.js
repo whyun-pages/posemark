@@ -3356,7 +3356,12 @@ async function renderImageView() {
   const key = fileKey(file);
   const seen = imageStamps.get(key);
   imageStamps.set(key, st.mtime);
-  if (seen !== undefined && seen !== st.mtime) bumpImageVersion(file);
+  if (seen !== undefined && seen !== st.mtime) {
+    bumpImageVersion(file);
+    // the stamp is shared with refreshChangedImages, which now sees this edit as handled: if
+    // the document shows the same picture, its preview has to pick up the new version here
+    if (localImageFiles().has(key)) refreshLivePreview(S.view);
+  }
   view.size = st.size;
   const url = displayFile(file);
   const loaded = () => {
