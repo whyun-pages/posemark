@@ -529,12 +529,43 @@ const markdownKeys = Prec.high(
   ]),
 );
 
+// CodeMirror paints the selection on a layer behind the text, so an inline background (inline
+// code, ==highlight==) covers it and the selected words look unselected. Like Typora's native
+// selection, wrap the selected text in a span that paints the selection colour over them.
+const selectedText = Decoration.mark({ class: 'md-selected' });
+const selectionPaint = Prec.highest(
+  ViewPlugin.fromClass(
+    class {
+      constructor(view) {
+        this.decorations = this.build(view);
+      }
+      update(u) {
+        if (u.selectionSet || u.docChanged || u.viewportChanged) this.decorations = this.build(u.view);
+      }
+      build(view) {
+        const b = new RangeSetBuilder();
+        for (const r of view.state.selection.ranges) {
+          if (r.empty) continue;
+          for (const v of view.visibleRanges) {
+            const from = Math.max(r.from, v.from);
+            const to = Math.min(r.to, v.to);
+            if (from < to) b.add(from, to, selectedText);
+          }
+        }
+        return b.finish();
+      }
+    },
+    { decorations: (p) => p.decorations },
+  ),
+);
+
 export function createEditor({ parent, doc = '', onChange, onCursor, onScroll }) {
   const state = EditorState.create({
     doc,
     extensions: [
       history(),
       drawSelection(),
+      selectionPaint,
       dropCursor(),
       EditorView.lineWrapping,
       placeholder('Start writing… Markdown syntax is rendered as you type.'),
