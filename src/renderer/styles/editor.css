@@ -30,6 +30,10 @@ body.hide-sidebar .cm-editor .cm-content { padding: 0 72px; }
 .cm-cursor, .cm-dropCursor { border-left: 2px solid var(--accent); }
 .cm-selectionBackground, ::selection { background: var(--selection) !important; }
 .cm-editor .cm-selectionMatch { background: var(--selection); }
+/* selected text over an inline background (inline code, ==highlight==): see selectionPaint */
+.cm-editor .md-selected,
+.cm-editor .md-selected .md-inline-code,
+.cm-editor .md-selected .md-mark { background: var(--selection); }
 .cm-editor .cm-searchMatch { background: var(--search-hit); outline: 1px solid var(--accent-soft); }
 .cm-editor .cm-searchMatch-selected { background: var(--search-hit-active); }
 
