@@ -236,6 +236,7 @@ function installVerificationModes(win, entry) {
           run('view:sourceMode'); run('view:sourceMode');
           run('view:focusMode'); run('view:focusMode');
           run('view:typewriterMode'); run('view:typewriterMode');
+          run('view:wideMode'); run('view:wideMode');
           run('view:wordCount'); run('view:wordCount');
           run('view:outlineFlat'); run('view:outlineFlat');
           run('view:filesList'); run('view:filesList');

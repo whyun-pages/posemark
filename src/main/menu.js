@@ -188,6 +188,7 @@ function buildMenu(opts) {
         item('Source Code Mode', 'view:sourceMode', 'CmdOrCtrl+/'),
         item('Focus Mode', 'view:focusMode', 'F8'),
         item('Typewriter Mode', 'view:typewriterMode', 'F9'),
+        item('Wide Mode', 'view:wideMode'),
         { type: 'separator' },
         item('Toggle Sidebar', 'view:sidebar', 'CmdOrCtrl+Shift+L'),
         item('Outline', 'view:outline', 'CmdOrCtrl+Shift+1'),

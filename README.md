@@ -279,7 +279,7 @@ Right-click anything in the file tree for new file / new folder / rename / trash
   second launch with a file opens it in a new window. `Ctrl+Shift+T` reopens the last closed file.
 - **Launch behaviour** (Preferences › General › Startup): start with a new document, restore the
   last folder, restore the last file and folder, or always open a fixed folder
-- Focus mode, typewriter mode, zoom, fullscreen, always on top
+- Focus mode, typewriter mode, wide mode, zoom, fullscreen, always on top
 
 **Output**
 
