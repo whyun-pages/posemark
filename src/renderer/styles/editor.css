@@ -19,7 +19,7 @@
 .cm-editor .cm-scroller, .cm-editor .cm-content { font-family: var(--font-body, inherit); }
 /* CodeMirror's base theme is scoped (.ͼ1 .cm-content), so plain .cm-* rules lose */
 .cm-editor .cm-content {
-  max-width: var(--line-width);
+  max-width: var(--editor-line-width, var(--line-width));
   margin: 0 auto;
   padding: 0 56px;
   caret-color: var(--accent);

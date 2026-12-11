@@ -17,6 +17,9 @@ const DEFAULTS = {
   readingSpeed: 275,
   fontSize: 16,
   lineWidth: 760,
+  // wide mode: the editor column uses wideLineWidth instead of lineWidth (exports are unaffected)
+  wideMode: false,
+  wideLineWidth: 1200,
   autoSave: false,
   autoSaveDelay: 900,
   showStatusBar: true,

@@ -545,6 +545,7 @@ function updateStatus() {
   if (S.sourceMode) mode.push('Source');
   if (S.focusMode) mode.push('Focus');
   if (S.typewriterMode) mode.push('Typewriter');
+  if (S.config.wideMode) mode.push('Wide Screen');
   $('#stat-mode').textContent = mode.join(' · ');
   updateSelectionStat(S.view.state);
 }
@@ -2080,6 +2081,7 @@ const PREF_SECTIONS = [
         fields: [
           { key: 'fontSize', label: 'Editor font size (px)', type: 'number', min: 11, max: 30 },
           { key: 'lineWidth', label: 'Content width (px)', type: 'number', min: 500, max: 1400 },
+          { key: 'wideLineWidth', label: 'Wide mode width (px)', type: 'number', min: 800, max: 2400 },
         ],
       },
       {
@@ -2654,6 +2656,8 @@ function applyRuntimeConfig() {
     });
   }
   if (appliedConfig && S.view) {
+    // every window gets the config broadcast; keep the status bar's mode list in step
+    if (!!appliedConfig.wideMode !== !!S.config.wideMode) updateStatus();
     if (PREVIEW_KEYS.some((k) => appliedConfig[k] !== S.config[k])) {
       refreshLivePreview(S.view);
       renderOutline();
@@ -2668,6 +2672,12 @@ function applyRuntimeConfig() {
   appliedConfig = { ...S.config };
   document.documentElement.style.setProperty('--editor-font-size', `${S.config.fontSize || 16}px`);
   document.documentElement.style.setProperty('--line-width', `${S.config.lineWidth || 760}px`);
+  // wide mode only widens the editor column; never narrower than the normal width
+  const editorWidth = S.config.wideMode
+    ? Math.max(S.config.wideLineWidth || 1200, S.config.lineWidth || 760)
+    : S.config.lineWidth || 760;
+  document.documentElement.style.setProperty('--editor-line-width', `${editorWidth}px`);
+  document.body.classList.toggle('wide-mode', !!S.config.wideMode);
   $('#statusbar').hidden = !S.config.showStatusBar;
   document.body.classList.toggle('hide-sidebar', !S.config.showSidebar);
   if (S.view) setSpellcheck(S.view, S.config.spellcheck !== false);
@@ -2977,6 +2987,10 @@ const commands = {
   },
   'view:outlineFlat': async () => {
     S.config = await window.ink.setConfig({ outlineFlat: !S.config.outlineFlat });
+    applyRuntimeConfig();
+  },
+  'view:wideMode': async () => {
+    S.config = await window.ink.setConfig({ wideMode: !S.config.wideMode });
     applyRuntimeConfig();
   },
   'view:statusBar': async () => {
