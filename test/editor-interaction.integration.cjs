@@ -247,6 +247,22 @@ const cases = [
     expected: 'caret on line 1',
   },
   {
+    id: 'click-triple-line',
+    area: 'mouse',
+    name: 'Triple-clicking a line selects its text, not the line break into the next line',
+    doc: `First line here.\n\nSecond paragraph.${CARET}`,
+    steps: [['clickText', 'line here', 3]],
+    expect: `${SEL_START}First line here.${SEL_END}\n\nSecond paragraph.`,
+  },
+  {
+    id: 'click-double-word',
+    area: 'mouse',
+    name: 'Double-clicking a word still selects just that word',
+    doc: `First line here.\n\nSecond paragraph.${CARET}`,
+    steps: [['clickText', 'line here', 2]],
+    expect: `First ${SEL_START}line${SEL_END} here.\n\nSecond paragraph.`,
+  },
+  {
     id: 'click-below-end',
     area: 'mouse',
     name: 'Clicking the empty space below the text puts the caret at the end',
@@ -503,10 +519,13 @@ const t = {
     }
     await sleep(60);
   },
-  async click(x, y) {
-    for (const type of ['mouseDown', 'mouseUp']) {
-      win.webContents.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1 });
-      await sleep(30);
+  async click(x, y, count = 1) {
+    // a double or triple click is the same press repeated with a growing click count
+    for (let clickCount = 1; clickCount <= count; clickCount++) {
+      for (const type of ['mouseDown', 'mouseUp']) {
+        win.webContents.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount });
+        await sleep(30);
+      }
     }
     await sleep(150);
   },
@@ -546,7 +565,7 @@ async function step([kind, ...args]) {
       return c && { x: c.left + 1, y: (c.top + c.bottom) / 2 };
     })()`);
     if (!at) throw Error('text not on screen: ' + args[0]);
-    return t.click(at.x, at.y);
+    return t.click(at.x, at.y, args[1]);
   }
   if (kind === 'clickBelow') {
     const at = await js(`(() => {
