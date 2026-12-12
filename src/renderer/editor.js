@@ -559,6 +559,30 @@ const selectionPaint = Prec.highest(
   ),
 );
 
+// A triple click selects a whole line, and CodeMirror takes the line break with it: the selection
+// ends at the start of the next line and paints a sliver in that line's left padding. Like Typora
+// and Word, a line selected by triple click (or dragged from one) stops at the end of its text.
+let lineClick = false;
+const lineSelectionTrim = [
+  EditorView.domEventHandlers({
+    mousedown: (e) => {
+      lineClick = e.detail >= 3;
+      return false;
+    },
+  }),
+  EditorState.transactionFilter.of((tr) => {
+    if (!lineClick || !tr.selection || tr.docChanged || !tr.isUserEvent('select.pointer')) return tr;
+    const doc = tr.newDoc;
+    let trimmed = false;
+    const ranges = tr.selection.ranges.map((r) => {
+      if (r.empty || doc.lineAt(r.to).from !== r.to) return r;
+      trimmed = true;
+      return r.head > r.anchor ? EditorSelection.range(r.from, r.to - 1) : EditorSelection.range(r.to - 1, r.from);
+    });
+    return trimmed ? [tr, { selection: EditorSelection.create(ranges, tr.selection.mainIndex) }] : tr;
+  }),
+];
+
 export function createEditor({ parent, doc = '', onChange, onCursor, onScroll }) {
   const state = EditorState.create({
     doc,
@@ -566,6 +590,7 @@ export function createEditor({ parent, doc = '', onChange, onCursor, onScroll })
       history(),
       drawSelection(),
       selectionPaint,
+      lineSelectionTrim,
       dropCursor(),
       EditorView.lineWrapping,
       placeholder('Start writing… Markdown syntax is rendered as you type.'),
