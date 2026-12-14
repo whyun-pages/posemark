@@ -65,6 +65,19 @@ body { font-family: var(--font-body); font-size: 16px; line-height: 1.72; }
   line-height: 1.55;
   white-space: pre;
 }
+/* lines picked by a fence meta such as ```js {2,4-6}: a band across the whole block */
+.markdown-body pre.code-block .line.highlighted {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: calc(100% + 32px);
+  margin: 0 -16px;
+  padding: 0 16px;
+  background: var(--code-line-highlight, rgba(127, 127, 127, .16));
+  box-shadow: inset 3px 0 0 var(--accent);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.markdown-body pre.code-block .line:empty::after { content: '\200b'; }
 
 .markdown-body img { max-width: 100%; border-radius: 4px; }
 

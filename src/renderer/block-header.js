@@ -49,7 +49,8 @@ function button(icon, title, run, label) {
 export function languageLabel(info) {
   const label = document.createElement('span');
   label.className = 'md-code-lang';
-  label.textContent = info || tr('Plain text');
+  // just the language: a meta such as `{2,4-6}` after it is not part of the label
+  label.textContent = (info || '').trim().split(/\s+/)[0] || tr('Plain text');
   label.title = label.textContent;
   return label;
 }

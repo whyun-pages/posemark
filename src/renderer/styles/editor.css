@@ -168,6 +168,17 @@ body.hide-sidebar .cm-editor .cm-content { padding: 0 72px; }
   color: var(--fg-muted);
 }
 .md-code-line { display: inline-block; width: 100%; }
+.md-pre code .line:empty::after { content: '\200b'; }
+/* lines picked by a fence meta such as ```js {2,4-6}: a band across the whole block */
+.md-pre code .line.highlighted {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: calc(100% + 40px);
+  margin: 0 -20px;
+  padding: 0 20px;
+  background: var(--code-line-highlight, rgba(127, 127, 127, .16));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
 .md-codeblock .md-pre code { counter-reset: line; }
 .md-codeblock .md-pre code .md-code-line::before {
   counter-increment: line;

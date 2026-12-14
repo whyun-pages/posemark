@@ -47,7 +47,7 @@ const mdHighlight = HighlightStyle.define([
 ]);
 
 // Languages highlighted while editing a fence. Anything else falls back to plain text;
-// the rendered (non-editing) view still uses highlight.js for the long tail.
+// the rendered (non-editing) view still uses Shiki (syntax.js) for the long tail.
 // (A `LanguageDescription` list rather than a function: the function form of
 // `codeLanguages` does not get mounted by @lezer/markdown here.)
 const CODE_LANGS = [

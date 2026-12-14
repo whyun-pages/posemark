@@ -3041,7 +3041,7 @@ const commands = {
     window.ink.info({
       message: `Posemark ${await window.ink.version()}`,
       detail:
-        'A Typora-style live-preview Markdown editor.\n\nBuilt with Electron, CodeMirror 6, markdown-it, KaTeX, highlight.js and Mermaid.',
+        'A Typora-style live-preview Markdown editor.\n\nBuilt with Electron, CodeMirror 6, markdown-it, KaTeX, Shiki and Mermaid.',
     }),
 };
 

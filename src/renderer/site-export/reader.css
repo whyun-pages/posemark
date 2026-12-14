@@ -15,3 +15,4 @@
 .prose [id]{scroll-margin-top:24px}.reading-main .prose :is(h1,h2,h3,h4,h5,h6){color:inherit}
 
 .setting-options button{white-space:nowrap;padding-left:6px;padding-right:6px}.published-reader[data-reader-theme=dark] .prose a{color:#a8c8ef}.published-reader[data-reader-theme=dark] .prose pre,.published-reader[data-reader-theme=dark] .prose :not(pre)>code{background:#343d37;color:#e5e8df}.published-reader[data-reader-theme=dark] .prose blockquote{color:#bccdbd}
+.prose pre .line.highlighted{display:inline-block;box-sizing:border-box;min-width:calc(100% + 32px);margin:0 -16px;padding:0 16px;background:rgba(127,127,127,.16);box-shadow:inset 3px 0 0 var(--accent)}.prose pre .line:empty::after{content:"\200b"}

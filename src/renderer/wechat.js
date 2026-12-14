@@ -5,6 +5,7 @@
 // (KaTeX's layout spans, mermaid's <svg>) is rasterised to a PNG first.
 import { editorMermaid } from './mermaid-render.js';
 import { renderFragment, splitFrontMatter } from './markdown.js';
+import { hardenCodeBlock } from './wechat-code.js';
 
 const MONO = "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, Courier, monospace";
 const SANS =
@@ -64,6 +65,7 @@ function readTokens(cs) {
     codeBg: v('--code-block-bg', '#f7f8fa'),
     codeInlineBg: v('--code-inline-bg', '#f2f3f5'),
     codeInlineFg: v('--code-inline-fg', '#b3261e'),
+    codeLineHl: v('--code-line-highlight', 'rgba(127, 127, 127, .16)'),
     quoteBar: v('--quote-bar', '#d5d9de'),
     quoteBg: v('--hover', '#f0f1f3'),
     tableBorder: v('--table-border', '#e2e5e9'),
@@ -114,6 +116,8 @@ function styleFor(el, T, inPre, O) {
 
   if (inPre) {
     if (tag !== 'code') {
+      // a line picked by a fence meta such as ```js {2,4-6}
+      if (cls.split(/\s+/).includes('highlighted')) return `display:inline-block;min-width:100%;background:${T.codeLineHl}`;
       const hl = hlStyle(cls, T);
       return hl || '';
     }
@@ -430,6 +434,8 @@ export async function buildWeChatFragment(source, { docPath, style } = {}) {
       pre.prepend(tag);
     }
   }
+  // spaces -> no-break spaces, line breaks -> <br>: the \u516c\u4f17\u53f7 editor drops white-space:pre
+  for (const pre of host.querySelectorAll('pre')) hardenCodeBlock(pre);
   const images = await inlineImages(host);
   restyle(host, T, O);
   const katexCss = await window.ink.katexCss();

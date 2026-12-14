@@ -260,8 +260,8 @@ export class CodeBlockWidget extends WidgetType {
     if (this.info) pre.dataset.lang = this.info;
     const code = document.createElement('code');
     code.className = 'hljs';
-    const html = highlightCode(this.code, this.info);
-    if (html !== null) code.innerHTML = ctx.config.lineNumbersInCode ? wrapLines(html) : html;
+    const html = highlightCode(this.code, this.info, codeLineOptions());
+    if (html !== null) code.innerHTML = html;
     else code.textContent = this.code;
     pre.appendChild(code);
     const frame = document.createElement('div');
@@ -272,12 +272,8 @@ export class CodeBlockWidget extends WidgetType {
   }
 }
 
-function wrapLines(html) {
-  return html
-    .split('\n')
-    .map((l) => `<span class="md-code-line">${l || ' '}</span>`)
-    .join('\n');
-}
+// Shiki already emits one span per line; numbered lines also carry md-code-line (editor.css).
+const codeLineOptions = () => ({ lineClass: ctx.config.lineNumbersInCode ? 'md-code-line' : '' });
 
 // The source text a math block is written back as, for each of the three delimiters.
 export function wrapMath(block, tex) {
@@ -1166,8 +1162,8 @@ export class DiagramWidget extends WidgetType {
     source.className = 'md-pre md-diagram-source' + (ctx.config.codeWrap ? ' wrap' : '');
     const code = document.createElement('code');
     code.className = 'hljs';
-    const html = highlightCode(this.code, this.block.info);
-    if (html !== null) code.innerHTML = ctx.config.lineNumbersInCode ? wrapLines(html) : html;
+    const html = highlightCode(this.code, this.block.info, codeLineOptions());
+    if (html !== null) code.innerHTML = html;
     else code.textContent = this.code;
     source.appendChild(code);
     const { header } = createDiagramHeader({

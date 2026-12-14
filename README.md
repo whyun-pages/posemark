@@ -4,7 +4,7 @@ A Typora-style desktop Markdown editor: you write plain Markdown, and the editor
 place — headings look like headings, tables look like tables, and the `#`, `**`, ` ``` `, `$$`
 markers only reappear on the line your caret is on.
 
-Built with Electron + CodeMirror 6 + markdown-it + KaTeX + highlight.js + Mermaid.
+Built with Electron + CodeMirror 6 + markdown-it + KaTeX + Shiki + Mermaid.
 
 ## Run it
 
@@ -141,7 +141,8 @@ Right-click anything in the file tree for new file / new folder / rename / trash
 - **Strict mode** switch (Preferences › Markdown): off, `#Title` without the space still counts as a
   heading, like Typora; **preserve single line breaks** carries the editor's line breaks into exports
 - Task lists with clickable checkboxes (`- [ ]` / `- [x]`)
-- Fenced code blocks rendered with highlight.js, optional line numbers and soft wrap
+- Fenced code blocks rendered with Shiki, optional line numbers and soft wrap; `{2,4-6}` after the
+  language (```` ```js {2,4-6} ````) highlights those lines
 - Putting the caret inside a fence un-renders it to source **with the code still syntax-highlighted**
   (JS/TS, Python, JSON via CodeMirror's language parsers; everything else falls back to our palette)
 - GFM tables rendered as real tables that **open as an editable grid when you click or put the caret in them**:
