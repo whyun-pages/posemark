@@ -10,7 +10,7 @@ confirmed in current docs and should be re-checked against the live Partner Cent
 | Product name | must match a reserved name | `Posemark` |
 | Description | required, ≤ 10,000 chars, plain text, no HTML / code / URLs | 4,714 |
 | Short description | optional, ≤ 1,000 chars (only the first ~270 shown in some views) | 195 |
-| What's new in this version | ≤ 1,500 chars — leave blank on the first submission | 0.4.7 update text |
+| What's new in this version | ≤ 1,500 chars — leave blank on the first submission | 0.4.8 update text |
 | Product features | up to 20 items, ≤ 200 chars each, no own bullets | 20 items, longest 121 |
 | Search terms | up to 7 terms, ≤ 30 chars each; not shown to users; avoid competitor brand names and words like "free"/"best" | 7, longest 21 |
 | Screenshot captions | ≤ 200 chars each, up to 10 desktop screenshots | 7 screenshots and captions carried forward from 0.4.0, see `update-0.4.0.md` |
@@ -121,12 +121,14 @@ markdown to pdf
 
 ## What's new in this version
 
-Text for the 0.4.7 update.
+Text for the 0.4.8 update.
 
 ```
-New Wide Mode: turn it on under View > Wide Mode to widen the editing area, giving you more room on large screens. Set its width under Preferences > Layout > Wide mode width (1200 pixels by default). Exported documents are not affected.
+Code blocks now support line highlighting: add line numbers after the language name, for example js {2,4-6}, and those lines get a tinted background with a colored bar on the left. Highlighted lines show in the editor, in exported HTML and PDF, and when copying for WeChat.
 
-Triple-clicking a line now selects just that line's text, without spilling into the next line.
+Code highlighting now uses the same grammars as VS Code, for more accurate coloring.
+
+Copy for WeChat: fixed code blocks losing their indentation and blank lines after pasting.
 ```
 
 ## Copyright and trademark info
