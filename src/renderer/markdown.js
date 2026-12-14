@@ -2,7 +2,8 @@
 import MarkdownIt from 'markdown-it';
 import { full as emojiPlugin } from 'markdown-it-emoji';
 import katex from 'katex';
-import { highlightCode, isDiagramLang } from './syntax.js';
+import { fromHighlighter } from '@shikijs/markdown-it/core';
+import { highlighter, isDiagramLang, parseInfo, shikiLang, shikiOptions } from './syntax.js';
 import { ctx, resolveSrc, displaySrc } from './paths.js';
 import { diagramSource } from './diagrams.js';
 import { renderTex, numberEquations, prepareTex, labelsOf, renderRefText } from './math.js';
@@ -313,6 +314,13 @@ mdit.renderer.rules.math_block = (tokens, idx, _o, env) => mathBlockHtml(tokens[
 // ---------------------------------------------------------------------------
 // fenced code
 // ---------------------------------------------------------------------------
+// Shiki (via @shikijs/markdown-it) renders `<pre class="code-block"><code class="hljs">…`,
+// see syntax.js; a `{1,3-5}` meta after the language marks those lines `highlighted`.
+// (no fallbackLanguage: the plugin would check it against the grammars loaded when it was
+// installed, i.e. none; shikiLang() below registers the grammar or picks 'text' instead)
+mdit.use(fromHighlighter(highlighter, { ...shikiOptions(), defaultLanguage: 'text' }));
+const SHIKI_OPEN = '<pre class="code-block"><code class="hljs">';
+
 mdit.renderer.rules.fence = (tokens, idx, _o, env) => {
   const token = tokens[idx];
   const info = (token.info || '').trim();
@@ -323,9 +331,11 @@ mdit.renderer.rules.fence = (tokens, idx, _o, env) => {
     return `<div class="mermaid" data-lang="${mdit.utils.escapeHtml(lang)}" data-src="${mdit.utils.escapeHtml(src)}">${mdit.utils.escapeHtml(token.content)}</div>\n`;
   }
   if (lang === 'math') return mathBlockHtml(token, env);
-  const html = highlightCode(token.content, lang);
-  const body = html === null ? mdit.utils.escapeHtml(token.content) : html;
-  return `<pre class="code-block"${lang ? ` data-lang="${mdit.utils.escapeHtml(lang)}"` : ''}><code class="hljs${lang ? ` language-${mdit.utils.escapeHtml(lang)}` : ''}">${body}</code></pre>\n`;
+  const html = mdit.options.highlight(token.content, shikiLang(lang), parseInfo(info).meta);
+  // put back the language as written, even one Shiki has no grammar for
+  const esc = mdit.utils.escapeHtml(lang);
+  const open = `<pre class="code-block"${lang ? ` data-lang="${esc}"` : ''}><code class="hljs${lang ? ` language-${esc}` : ''}">`;
+  return `${html.startsWith(SHIKI_OPEN) ? open + html.slice(SHIKI_OPEN.length) : html}\n`;
 };
 
 // ---------------------------------------------------------------------------

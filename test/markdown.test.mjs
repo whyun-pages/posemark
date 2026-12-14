@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { slugify, splitFrontMatter, extractFootnotes, renderFragment, buildStandaloneHtml } from '../src/renderer/markdown.js';
+import { highlightCode } from '../src/renderer/syntax.js';
 
 test('slugify', () => {
   assert.equal(slugify('Hello World'), 'hello-world');
@@ -39,7 +40,41 @@ test('renderFragment renders math with KaTeX', () => {
 });
 
 test('renderFragment highlights fenced code', () => {
-  assert.match(renderFragment('```js\nconst a = 1;\n```'), /hljs-keyword/);
+  const html = renderFragment('```js\nconst a = 1;\n```');
+  assert.match(html, /^<pre class="code-block" data-lang="js"><code class="hljs language-js">/);
+  assert.match(html, /<span class="hljs-keyword">const<\/span> a = <span class="hljs-number">1<\/span>;/);
+  // Shiki styles are mapped onto the theme's hljs classes, never inlined
+  assert.doesNotMatch(html, /style=/);
+});
+
+test('renderFragment highlights the lines named in a fence meta', () => {
+  const html = renderFragment('```ts {1,3-4}\nconst a = 1;\nconst b = 2;\n\nconst d = 4;\nconst e = 5;\n```');
+  const lines = [...html.matchAll(/<span class="(line[^"]*)">/g)].map((m) => m[1]);
+  assert.deepEqual(lines, ['line highlighted', 'line', 'line highlighted', 'line highlighted', 'line']);
+  // the meta is not part of the language
+  assert.match(html, /data-lang="ts"><code class="hljs language-ts">/);
+});
+
+test('renderFragment keeps an unknown or missing fence language as plain lines', () => {
+  const unknown = renderFragment('```nosuchlang {1}\na <b>\n```');
+  assert.match(unknown, /data-lang="nosuchlang"><code class="hljs language-nosuchlang"><span class="line highlighted">a &#x3C;b><\/span>/);
+  const bare = renderFragment('```\nplain\n```');
+  assert.match(bare, /^<pre class="code-block"><code class="hljs"><span class="line">plain<\/span><\/code><\/pre>/);
+});
+
+test('fence grammars are registered on first use, aliases included', () => {
+  assert.match(renderFragment('```sh\necho "$HOME"\n```'), /<span class="hljs-variable">\$HOME<\/span>/);
+  assert.match(renderFragment('```py\ndef f(): pass\n```'), /<span class="hljs-keyword">def<\/span>/);
+  assert.match(renderFragment('```objc\n#import <Foundation/Foundation.h>\n```'), /hljs-meta|hljs-keyword/);
+});
+
+test('highlightCode returns the code lines for the editor widgets', () => {
+  assert.equal(
+    highlightCode('a\n\nb', 'text {2}', { lineClass: 'md-code-line' }),
+    '<span class="line md-code-line">a</span>\n<span class="line highlighted md-code-line"></span>\n<span class="line md-code-line">b</span>',
+  );
+  // the widget body already lacks the closing fence's newline: a trailing "\n" is a blank last line
+  assert.equal(highlightCode('a\n', 'text {2}'), '<span class="line">a</span>\n<span class="line highlighted"></span>');
 });
 
 test('renderFragment applies image size and resolves the source', () => {

@@ -295,8 +295,8 @@ module.exports = {
   'Upload succeeded': '上传成功',
   'Upload failed': '上传失败',
   'Unknown error': '未知错误',
-  'A Typora-style live-preview Markdown editor.\n\nBuilt with Electron, CodeMirror 6, markdown-it, KaTeX, highlight.js and Mermaid.':
-    '一款 Typora 风格的实时预览 Markdown 编辑器。\n\n基于 Electron、CodeMirror 6、markdown-it、KaTeX、highlight.js 和 Mermaid 构建。',
+  'A Typora-style live-preview Markdown editor.\n\nBuilt with Electron, CodeMirror 6, markdown-it, KaTeX, Shiki and Mermaid.':
+    '一款 Typora 风格的实时预览 Markdown 编辑器。\n\n基于 Electron、CodeMirror 6、markdown-it、KaTeX、Shiki 和 Mermaid 构建。',
 
   // ---------------------------------------------------------------- messages
   'Reloaded {name} (changed on disk)': '已重新加载 {name}（磁盘上的文件已更改）',

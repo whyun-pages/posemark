@@ -35,8 +35,8 @@ a link to [the repo](https://github.com/), and an autolink https://example.com.
 
 ## Code
 
-```js
-// highlight.js renders this with the bundled palette
+```js {2}
+// Shiki renders this with the theme palette; `{2}` after the language highlights line 2
 export function greet(name) {
   const parts = ['hello', name];
   return parts.join(', ') + '!';
