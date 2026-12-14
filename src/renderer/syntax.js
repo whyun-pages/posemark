@@ -222,11 +222,12 @@ export function shikiOptions({ lineClass } = {}) {
 /**
  * The inner HTML of `<code>` for a fenced block: one `<span class="line">` per line, the
  * lines named by a `{1,3-5}` meta also get `highlighted`. `info` is the whole info string.
+ * `code` is the editor's block body, which already excludes the newline before the closing
+ * fence, so a trailing `\n` is a real blank last line and is kept.
  */
 export function highlightCode(code, info, { lineClass } = {}) {
   const { lang, meta } = parseInfo(info);
-  const body = code.endsWith('\n') ? code.slice(0, -1) : code;
-  const hast = highlighter.codeToHast(body, { ...shikiOptions({ lineClass }), lang: shikiLang(lang), meta: { __raw: meta } });
+  const hast = highlighter.codeToHast(code, { ...shikiOptions({ lineClass }), lang: shikiLang(lang), meta: { __raw: meta } });
   const pre = hast.children.find((n) => n.type === 'element' && n.tagName === 'pre');
   const codeEl = pre && pre.children.find((n) => n.type === 'element' && n.tagName === 'code');
   return codeEl ? hastToHtml({ type: 'root', children: codeEl.children }) : null;

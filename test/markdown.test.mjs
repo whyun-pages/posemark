@@ -73,6 +73,8 @@ test('highlightCode returns the code lines for the editor widgets', () => {
     highlightCode('a\n\nb', 'text {2}', { lineClass: 'md-code-line' }),
     '<span class="line md-code-line">a</span>\n<span class="line highlighted md-code-line"></span>\n<span class="line md-code-line">b</span>',
   );
+  // the widget body already lacks the closing fence's newline: a trailing "\n" is a blank last line
+  assert.equal(highlightCode('a\n', 'text {2}'), '<span class="line">a</span>\n<span class="line highlighted"></span>');
 });
 
 test('renderFragment applies image size and resolves the source', () => {
