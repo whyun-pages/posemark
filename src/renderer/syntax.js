@@ -178,6 +178,11 @@ export function shikiLang(lang) {
   if (!loaded.has(lang)) {
     highlighter.loadLanguageSync(GRAMMAR_OF.get(lang));
     loaded = new Set(highlighter.getLoadedLanguages());
+    // Shiki gives each line 500 ms and leaves the rest of a slower line uncoloured. A grammar's
+    // regexes compile on first use, inside that budget, so on a busy machine the first line of
+    // its first block came out half coloured. Compile its top-level patterns now, on a one-char
+    // line that no pattern can get stuck on, so real lines keep the limit for themselves.
+    highlighter.codeToTokensBase('x', { lang, theme: 'posemark', tokenizeTimeLimit: 0 });
   }
   return lang;
 }
@@ -215,10 +220,6 @@ export function shikiOptions({ lineClass } = {}) {
     theme: 'posemark',
     // keep leading spaces out of the coloured spans, as highlight.js does
     mergeWhitespaces: false,
-    // Shiki stops tokenizing a line after 500 ms by default and leaves the rest of it in one
-    // span. A grammar's regexes compile on its first use, inside that budget, so on a slow or
-    // busy machine the first line of a language's first block came out half coloured.
-    tokenizeTimeLimit: 5000,
     transformers: [transformerMetaHighlight(), hljsClasses(lineClass)],
   };
 }
