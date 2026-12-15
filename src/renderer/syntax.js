@@ -215,6 +215,10 @@ export function shikiOptions({ lineClass } = {}) {
     theme: 'posemark',
     // keep leading spaces out of the coloured spans, as highlight.js does
     mergeWhitespaces: false,
+    // Shiki stops tokenizing a line after 500 ms by default and leaves the rest of it in one
+    // span. A grammar's regexes compile on its first use, inside that budget, so on a slow or
+    // busy machine the first line of a language's first block came out half coloured.
+    tokenizeTimeLimit: 5000,
     transformers: [transformerMetaHighlight(), hljsClasses(lineClass)],
   };
 }
