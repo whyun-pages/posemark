@@ -64,6 +64,22 @@ const NAV_DOC = [
   'Last line.',
 ].join('\n');
 
+const SELECT_ALL_DOC = [
+  '# Notes',
+  '',
+  'Opening words.',
+  '',
+  '| a | b |',
+  '| --- | --- |',
+  '| 1 | 2 |',
+  '',
+  '$$',
+  'E = mc^2',
+  '$$',
+  '',
+  `Closing words.${CARET}`,
+].join('\n');
+
 const cases = [
   // lists ------------------------------------------------------------------
   { id: 'list-enter-bullet', area: 'list', name: 'Enter continues a bullet list', doc: '- apple‸', steps: [['key', 'Enter']], expect: '- apple\n- ‸' },
@@ -270,6 +286,62 @@ const cases = [
     steps: [['clickBelow']],
     check: (t) => t.head === t.doc.length,
     expected: 'caret at the end of the document',
+  },
+
+  // Select All in a document with a table and a $$ block: those open as a grid / a field that
+  // takes the focus, which must not happen for a selection reaching in from outside
+  {
+    id: 'select-all-copy',
+    area: 'selection',
+    name: 'Select All then Ctrl+C copies the whole document when it has a table and a formula',
+    doc: SELECT_ALL_DOC,
+    run: async (t) => {
+      await t.key('Ctrl+A');
+      await sleep(250);
+      clipboard.writeText('(nothing copied)');
+      await t.key('Ctrl+C');
+      await sleep(200);
+      const copied = String(await clipboard.readText()); // readText may hand back a Promise
+      return { ok: copied === SELECT_ALL_DOC.replace(CARET, ''), actual: copied, expected: 'the whole document' };
+    },
+  },
+  {
+    id: 'select-all-type',
+    area: 'selection',
+    name: 'Select All then typing replaces the whole document when it has a table and a formula',
+    doc: SELECT_ALL_DOC,
+    steps: [['key', 'Ctrl+A'], ['type', 'x']],
+    expect: `x${CARET}`,
+  },
+  {
+    id: 'select-all-right-click',
+    area: 'selection',
+    name: 'Right-clicking the text after Select All keeps the selection when the document has a table',
+    doc: SELECT_ALL_DOC,
+    run: async (t) => {
+      await t.key('Ctrl+A');
+      await sleep(250);
+      const at = await js(`(() => {
+        const v = window.__ink.view();
+        const c = v.coordsAtPos(v.state.doc.toString().indexOf('Closing words') + 3);
+        return { x: c.left, y: (c.top + c.bottom) / 2 };
+      })()`);
+      // the native menu would block the run; only the selection matters here
+      const { Menu } = require('electron');
+      const popup = Menu.prototype.popup;
+      Menu.prototype.popup = () => {};
+      try {
+        for (const type of ['mouseDown', 'mouseUp']) {
+          win.webContents.sendInputEvent({ type, x: Math.round(at.x), y: Math.round(at.y), button: 'right', clickCount: 1 });
+          await sleep(80);
+        }
+        await sleep(200);
+      } finally {
+        Menu.prototype.popup = popup;
+      }
+      const st = await t.state();
+      return { ok: st.text === `${SEL_START}${st.doc}${SEL_END}`, actual: st.text, expected: 'the whole document still selected' };
+    },
   },
 
   // tables -----------------------------------------------------------------
