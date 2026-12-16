@@ -33,6 +33,19 @@ test('escaped pipes, padding and missing outer pipes keep the offsets right', ()
   assert.deepEqual(find('a | b\n--- | ---\n1 | fox', 'fox'), { r: 0, c: 1, text: 'fox' });
 });
 
+test('a match starting or ending inside an escaped pipe takes the whole pipe', () => {
+  const source = '| a |\n| --- |\n| x\\|y |';
+  assert.deepEqual(find(source, '|y'), { r: 0, c: 0, text: '|y' });
+  assert.deepEqual(find(source, '\\|'), { r: 0, c: 0, text: '|' });
+  assert.deepEqual(find(source, '\\'), { r: 0, c: 0, text: '|' });
+  assert.deepEqual(find(source, 'x\\'), { r: 0, c: 0, text: 'x|' });
+  assert.deepEqual(find(source, 'x'), { r: 0, c: 0, text: 'x' });
+  const pipe = source.indexOf('\\|') + 1;
+  assert.deepEqual(locateTableRange(source, pipe, pipe + 1), { r: 0, c: 0, start: 1, end: 2 });
+  // a bare caret there selects nothing
+  assert.deepEqual(locateTableRange(source, pipe), { r: 0, c: 0, start: 1, end: 1 });
+});
+
 test('positions outside a cell text still lead somewhere sensible', () => {
   const source = '| a | b |\n| --- | --- |\n| 1 | 2 |';
   assert.deepEqual(locateTableRange(source, 0), { r: -1, c: 0, start: 0, end: 0 });

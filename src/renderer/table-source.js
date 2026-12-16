@@ -100,12 +100,15 @@ export function locateTableRange(source, from, to = from) {
     const c = at < 0 ? cells.length - 1 : at;
     if (index === 1) return { r: -1, c, start: 0, end: 0 };
     const { text, map } = cells[c];
-    const offset = (pos) => {
-      const i = map.findIndex((m) => m >= pos - base);
+    const offset = (hit) => {
+      const i = map.findIndex(hit);
       return i < 0 ? text.length : i;
     };
-    const start = offset(from);
-    return { r: index < 1 ? -1 : index - 2, c, start, end: Math.max(start, offset(to)) };
+    // `\|` is one character of the text, so a range starting or ending inside it takes all of it
+    const last = (m) => (line[m] === '\\' && line[m + 1] === '|' ? m + 1 : m);
+    const start = offset((m) => last(m) >= from - base);
+    const end = to > from ? Math.max(start, offset((m) => m >= to - base)) : start;
+    return { r: index < 1 ? -1 : index - 2, c, start, end };
   }
   return { r: -1, c: 0, start: 0, end: 0 };
 }
