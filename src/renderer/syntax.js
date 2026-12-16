@@ -178,6 +178,11 @@ export function shikiLang(lang) {
   if (!loaded.has(lang)) {
     highlighter.loadLanguageSync(GRAMMAR_OF.get(lang));
     loaded = new Set(highlighter.getLoadedLanguages());
+    // Shiki gives each line 500 ms and leaves the rest of a slower line uncoloured. A grammar's
+    // regexes compile on first use, inside that budget, so on a busy machine the first line of
+    // its first block came out half coloured. Compile its top-level patterns now, on a one-char
+    // line that no pattern can get stuck on, so real lines keep the limit for themselves.
+    highlighter.codeToTokensBase('x', { lang, theme: 'posemark', tokenizeTimeLimit: 0 });
   }
   return lang;
 }
