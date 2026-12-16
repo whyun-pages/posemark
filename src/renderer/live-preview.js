@@ -354,12 +354,17 @@ function buildInner(state) {
     // a table being typed: while the caret is on its delimiter row and there is no body row
     // yet, the row stays plain text so it can be finished (`| -` already parses as a table)
     if (isActive && b.type === 'table' && b.end === b.start + 1 && [...active].every((n) => n === b.end)) continue;
-    if (isActive && b.type === 'table') {
+    // The grid and the formula field take the keyboard focus, so they open only for a selection
+    // inside the block. A selection reaching in from outside (Select All, a drag across the
+    // block) shows the source lines instead: otherwise the focus moves into the widget while the
+    // editor still paints the whole selection, and copy, typing and right-click miss it.
+    const within = isActive && state.selection.ranges.every((r) => r.from >= b.from && r.to <= b.to);
+    if (within && b.type === 'table') {
       // a table opens as an editable grid instead of raw pipes
       pushReplace(b.from, b.to, Decoration.replace({ widget: new EditableTableWidget(b), block: true }));
       continue;
     }
-    if (isActive && b.type === 'math') {
+    if (within && b.type === 'math') {
       // a $$ block opens as a field with the formula rendered underneath
       pushReplace(b.from, b.to, Decoration.replace({ widget: new MathFieldWidget(b.body, b, { number: b.number, labels: eqLabels }), block: true }));
       continue;
