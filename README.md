@@ -151,7 +151,8 @@ Right-click anything in the file tree for new file / new folder / rename / trash
   Markdown source (pipes escaped), and `Ctrl+Z` inside a cell undoes the edit. Right-click any cell
   (or hit the `⋮` at the end of the hint line) for rows/columns: insert row above/below, delete row,
   insert column left/right, delete column, and left/center/right alignment — each one rewrites the
-  Markdown, delimiter row included. Cells show their inline Markdown rendered (`**bold**`, `` `code` ``,
+  Markdown, delimiter row included. Hover a row for its handle: click it to select the row, drag or
+  `Shift`+click for more, then copy, cut or `Delete` them; rows cut or copied paste back as rows. Cells show their inline Markdown rendered (`**bold**`, `` `code` ``,
   `$x^2$`, `==mark==`) while you are not typing in them, and the raw source the moment a cell takes
   focus.
 - Inline `$…$` and block `$$…$$` math via KaTeX — a `$$` block opens as a **math field**: the TeX in a

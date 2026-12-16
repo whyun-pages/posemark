@@ -198,7 +198,7 @@ body.hide-sidebar .cm-editor .cm-content { padding: 0 72px; }
 }
 .md-mathblock .katex-display { margin: 0; }
 
-.md-table { overflow-x: auto; cursor: text; }
+.md-table { position: relative; overflow-x: auto; cursor: text; }
 .md-table table.md-table-el,
 .markdown-body table {
   border-collapse: collapse;
@@ -230,6 +230,27 @@ body.hide-sidebar .cm-editor .cm-content { padding: 0 72px; }
 .md-table-input th:empty::before, .md-table-input td:empty::before {
   content: '\00a0';
 }
+/* a search hit found from the find panel, which keeps the focus */
+.md-table-input .md-cell-hit { box-shadow: inset 0 0 0 2px var(--accent); }
+.md-cell-match { background: var(--search-hit-active); color: inherit; }
+/* selecting whole rows */
+.md-row-handle {
+  position: absolute;
+  width: 12px;
+  border-radius: 3px;
+  cursor: grab;
+  user-select: none;
+  background: radial-gradient(circle, var(--fg-faint) 1.2px, transparent 1.6px) center / 5px 5px, var(--bg-elev);
+  background-clip: content-box, border-box;
+  padding: 0 1px;
+}
+.md-row-handle[hidden] { display: none; }
+.md-row-handle:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+.md-table-edit:focus { outline: none; }
+.md-table-input tr.md-row-selected th, .md-table-input tr.md-row-selected td { background: var(--selection); }
+/* CodeMirror paints selections in focused widgets in the system colour; the rows have their own */
+.cm-editor .cm-content .md-table-edit.md-rows-selected:focus ::selection { background-color: transparent !important; }
+.cm-editor .cm-content .md-table-input :focus::selection { color: HighlightText; }
 .md-table-hint {
   display: flex;
   align-items: center;

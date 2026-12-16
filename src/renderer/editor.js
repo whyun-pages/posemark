@@ -25,6 +25,7 @@ import { search, searchKeymap, openSearchPanel } from '@codemirror/search';
 import { autocompletion } from '@codemirror/autocomplete';
 import { livePreview, focusMode, setFocusMode } from './live-preview.js';
 import { emojiCompletion } from './emoji.js';
+import { tableJumps } from './blocks.js';
 import { ctx } from './paths.js';
 
 const mdHighlight = HighlightStyle.define([
@@ -607,6 +608,7 @@ export function createEditor({ parent, doc = '', onChange, onCursor, onScroll })
       spellcheckAttr.of(EditorView.contentAttributes.of({ spellcheck: 'true' })),
       sourceMode.of(livePreview),
       focusMode,
+      tableJumps,
       EditorView.updateListener.of((u) => {
         if (u.docChanged) onChange?.(u);
         if (u.selectionSet || u.docChanged) onCursor?.(u.state);
