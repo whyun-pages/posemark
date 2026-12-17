@@ -5,11 +5,16 @@
 // colour, and the `hljsClasses` transformer swaps that colour for the matching class.
 // Theme CSS, user themes and the WeChat inliner (wechat.js) keep working unchanged.
 //
-// The highlighter is created synchronously (bundled grammars + the JavaScript regex
-// engine, no wasm), so the markdown-it fence rule and the editor widgets stay synchronous;
-// grammars are registered lazily, the first time a language is used.
+// Highlighting itself is synchronous, so the markdown-it fence rule and the editor widgets
+// stay synchronous; grammars are registered lazily, the first time a language is used.
+// Regexes run on Oniguruma (wasm, the engine VS Code uses): a grammar is compiled the first
+// time its language shows up, blocking the window, and Oniguruma does that much faster for the
+// big grammars (C++ ~0.9 s -> ~0.3 s). Its wasm loads asynchronously (the page CSP allows it
+// with 'wasm-unsafe-eval'); until `syntaxReady` settles, and for good should it fail, the
+// JavaScript regex engine stands in.
 import { createHighlighterCoreSync, hastToHtml } from 'shiki/core';
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
+import { createOnigurumaEngine } from 'shiki/engine/oniguruma';
 import { transformerMetaHighlight } from '@shikijs/transformers';
 import bat from 'shiki/langs/bat.mjs';
 import c from 'shiki/langs/c.mjs';
@@ -154,13 +159,30 @@ for (const module of GRAMMARS) {
   for (const id of [main.name, ...(main.aliases || [])]) GRAMMAR_OF.set(id, module);
 }
 
-export const highlighter = createHighlighterCoreSync({
-  themes: [theme],
-  langs: [],
-  engine: createJavaScriptRegexEngine(),
-});
-
+const createHighlighter = (engine) => createHighlighterCoreSync({ themes: [theme], langs: [], engine });
+let active = createHighlighter(createJavaScriptRegexEngine());
 let loaded = new Set();
+
+/** Resolves once Oniguruma has taken over (or failed to load); boot waits for it. */
+export const syntaxReady = createOnigurumaEngine(import('shiki/wasm')).then(
+  (engine) => {
+    active = createHighlighter(engine);
+    loaded = new Set();
+  },
+  (err) => console.warn('Oniguruma unavailable, highlighting with the JavaScript regex engine', err),
+);
+
+// The highlighter in use. Callers (e.g. the markdown-it plugin) keep this object, so it
+// forwards to whichever engine is current.
+export const highlighter = new Proxy(
+  {},
+  {
+    get(_, key) {
+      const value = active[key];
+      return typeof value === 'function' ? value.bind(active) : value;
+    },
+  },
+);
 
 /** Splits a fence info string into its language and the rest (the meta, e.g. `{2,4-6}`). */
 export function parseInfo(info) {

@@ -36,6 +36,7 @@ import { scanBlocks, headingOf, retargetedImageSource, writeImageWidth } from '.
 import { openImageViewer } from './block-header.js';
 import { htmlToMarkdown, htmlLooksPlain } from './html2md.js';
 import { renderFragment, buildStandaloneHtml, splitFrontMatter, slugify } from './markdown.js';
+import { syntaxReady } from './syntax.js';
 import { tr, watchDom, setLanguage, currentLanguage, LANGUAGES } from './i18n.js';
 import { resolveExportSettings, exportVars, expandVars, pdfOptions, pdfCss, pdfInfo, outlineHtml, OUTLINE_CSS, PAPER_SIZES } from './export-settings.js';
 import { buildWeChatFragment } from './wechat.js';
@@ -4067,6 +4068,8 @@ async function boot() {
   // initial document: the file / folder this window was opened for (main applies the
   // launch preference for the first window: new document, last folder, last file, fixed folder)
   const initial = (await window.ink.initialFile()) || {};
+  // the faster highlighting engine has been loading since startup; open the document on it
+  await syntaxReady;
   if (initial.folder) await setFolder(initial.folder, { persist: false });
   if (initial.file) await openPath(initial.file);
   else if (!initial.folder) setFolder(null, { persist: false });
