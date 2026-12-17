@@ -1,10 +1,12 @@
 import {renderFragment, splitFrontMatter} from '../markdown.js';
+import {syntaxReady} from '../syntax.js';
 import {ctx, toFileUrl} from '../paths.js';
 import {createMermaidRenderer} from '../mermaid-render.js';
 
 const mermaid=createMermaidRenderer(()=>({startOnLoad:false,securityLevel:'strict',theme:'neutral'}),'../mermaid.js');
 let sequence=0;
 export async function renderChapter(chapter) {
+  await syntaxReady; // highlight on the faster engine (see syntax.js)
   const meta=splitFrontMatter(chapter.source).meta||{};
   ctx.rootUrl=meta['typora-root-url']||null;
   const host=document.createElement('div');
