@@ -64,6 +64,10 @@ const NAV_DOC = [
   'Last line.',
 ].join('\n');
 
+const ROWS_DOC = '| h0 | h1 |\n| --- | --- |\n| r0c0 | r0c1 |\n| r1c0 | r1c1 |\n| r2c0 | r2c1 |\n| a\\|b fox | **r3** |';
+
+const same = (actual, expected) => ({ ok: JSON.stringify(actual) === JSON.stringify(expected), actual: JSON.stringify(actual), expected: JSON.stringify(expected) });
+
 const SELECT_ALL_DOC = [
   '# Notes',
   '',
@@ -422,6 +426,227 @@ const cases = [
     },
   },
 
+  // ---- jumps into a table
+  {
+    id: 'table-search-jump',
+    area: 'table',
+    name: 'A folder-search hit in a table selects the match in its cell; a second one moves there',
+    doc: `intro${CARET}\n\n${ROWS_DOC}\n\nend`,
+    run: async (t) => {
+      const got = [];
+      for (const hit of ['r2c1', 'r0c0', 'h1', 'a|b fox']) {
+        await t.jump(hit.replace('|', '\\|'));
+        got.push(await t.cell());
+      }
+      return same(got, [['2,1', 'r2c1'], ['0,0', 'r0c0'], ['-1,1', 'h1'], ['3,0', 'a|b fox']]);
+    },
+  },
+  {
+    id: 'table-search-jump-type',
+    area: 'table',
+    name: 'Typing after a jump into a formatted cell replaces the match',
+    doc: `intro${CARET}\n\n| a | b |\n| --- | --- |\n| 1 | **bold** fox |\n\nend`,
+    run: async (t) => {
+      await t.jump('fox');
+      await t.type('cat');
+      await sleep(250);
+      return same((await t.state()).doc.split('\n')[4], '| 1 | **bold** cat |');
+    },
+  },
+  {
+    id: 'table-search-long',
+    area: 'table',
+    name: 'A hit far down a long table scrolls to its row',
+    doc: `intro${CARET}\n\n${'line\n\n'.repeat(60)}| a | b |\n| --- | --- |\n${Array.from({ length: 120 }, (_, i) => `| x${i} | y${i}. |`).join('\n')}\n\nend`,
+    run: async (t) => {
+      const got = [];
+      for (const hit of ['y100.', 'y3.', 'y119.']) {
+        await t.jump(hit);
+        await sleep(200);
+        got.push([...(await t.cell()), await js(`(() => {
+          const b = document.activeElement.getBoundingClientRect();
+          const p = window.__ink.view().scrollDOM.getBoundingClientRect();
+          return b.top >= p.top && b.bottom <= p.bottom;
+        })()`)]);
+      }
+      return same(got, [['100,1', 'y100.', true], ['3,1', 'y3.', true], ['119,1', 'y119.', true]]);
+    },
+  },
+  {
+    id: 'table-find-keeps-focus',
+    area: 'table',
+    name: 'Enter in the find panel walks the hits in a table; the panel keeps the focus until Esc',
+    doc: `intro${CARET}\n\n| a | b |\n| --- | --- |\n| fox | 2 |\n| 3 | **x** fox |\n\nfox`,
+    run: async (t) => {
+      const doc = (await t.state()).doc;
+      await t.run('edit:find');
+      await t.type('fox');
+      await t.key('End'); // the panel reads its field on key up
+      const got = [];
+      for (let i = 0; i < 4; i++) {
+        await t.key('Enter');
+        await sleep(150);
+        got.push(await js(`(() => {
+          const hit = document.querySelector('.md-cell-hit');
+          return [!!document.activeElement.closest('.cm-search'), hit && hit.dataset.r + ',' + hit.dataset.c, hit && hit.querySelector('mark').textContent];
+        })()`));
+      }
+      await t.key('Enter');
+      await t.key('Escape');
+      await sleep(200);
+      got.push(await t.cell(), (await t.state()).doc === doc);
+      return same(got, [[true, '0,0', 'fox'], [true, '1,1', 'fox'], [true, null, null], [true, '0,0', 'fox'], ['1,1', 'fox'], true]);
+    },
+  },
+  // ---- whole rows
+  {
+    id: 'table-rows-drag-delete',
+    area: 'table',
+    name: 'Dragging the row handle selects rows, Delete removes them, one Undo brings them back',
+    doc: `intro${CARET}\n\n${ROWS_DOC}\n\nend`,
+    fresh: true,
+    run: async (t) => {
+      const doc = (await t.state()).doc;
+      await t.handle(0, { to: 1 });
+      const picked = await t.rows();
+      await t.key('Delete');
+      await sleep(100);
+      const after = (await t.state()).doc;
+      await t.key('Ctrl+Z');
+      await sleep(150);
+      return same([picked, after, (await t.state()).doc === doc], [[0, 1], doc.replace('| r0c0 | r0c1 |\n| r1c0 | r1c1 |\n', ''), true]);
+    },
+  },
+  {
+    id: 'table-rows-shift-click',
+    area: 'table',
+    name: 'Shift+click extends the selection, arrows move it, Esc goes back to a cell',
+    doc: `intro${CARET}\n\n${ROWS_DOC}\n\nend`,
+    run: async (t) => {
+      const got = [];
+      await t.handle(1);
+      got.push(await t.rows());
+      await t.handle(3, { shift: true });
+      got.push(await t.rows());
+      await t.key('ArrowUp');
+      got.push(await t.rows());
+      await t.key('Shift+ArrowUp');
+      got.push(await t.rows());
+      await t.key('Escape');
+      got.push(await t.rows(), (await t.cell())[0]);
+      return same(got, [[1], [1, 2, 3], [2], [1, 2], [], '1,0']);
+    },
+  },
+  {
+    id: 'table-rows-copy',
+    area: 'table',
+    name: 'Copying rows gives Markdown rows and an HTML table, and leaves the document alone',
+    doc: `intro${CARET}\n\n${ROWS_DOC}\n\nend`,
+    run: async (t) => {
+      const doc = (await t.state()).doc;
+      clipboard.clear();
+      await t.handle(2);
+      await t.handle(3, { shift: true });
+      await t.key('Ctrl+C');
+      await sleep(150);
+      const html = await js(`(() => {
+        const dt = new DataTransfer();
+        document.activeElement.dispatchEvent(new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true }));
+        return dt.getData('text/html');
+      })()`);
+      const keys = [(await clipboard.readText()).replace(/\r\n/g, '\n'), /<td>a\|b fox<\/td><td><strong>r3<\/strong><\/td>/.test(html), (html.match(/<tr>/g) || []).length];
+      clipboard.clear();
+      win.webContents.copy(); // Edit › Copy
+      await sleep(150);
+      return same([...keys, (await clipboard.readText()).split('\n').length, (await t.state()).doc === doc], ['| r2c0 | r2c1 |\n| a\\|b fox | **r3** |', true, 2, 2, true]);
+    },
+  },
+  {
+    id: 'table-rows-cut-paste',
+    area: 'table',
+    name: 'Cut rows paste back as rows, under the selected ones',
+    doc: `intro${CARET}\n\n${ROWS_DOC}\n\nend`,
+    run: async (t) => {
+      await t.handle(0);
+      await t.key('Ctrl+X');
+      await sleep(150);
+      const cut = (await t.state()).doc;
+      await t.handle(1);
+      win.webContents.paste();
+      await sleep(200);
+      const rows = (d) => d.split('\n').filter((l) => /^\| [ra]/.test(l)).map((l) => l.slice(2, 4));
+      return same([rows(cut), rows((await t.state()).doc), await t.rows()], [['r1', 'r2', 'a\\'], ['r1', 'r2', 'r0', 'a\\'], [2]]);
+    },
+  },
+  {
+    id: 'table-rows-cut-menu',
+    area: 'table',
+    name: 'Edit › Cut takes the selected rows',
+    doc: `intro${CARET}\n\n${ROWS_DOC}\n\nend`,
+    run: async (t) => {
+      clipboard.clear();
+      await t.handle(1);
+      win.webContents.cut();
+      await sleep(200);
+      return same([await clipboard.readText(), (await t.state()).doc.includes('r1c0')], ['| r1c0 | r1c1 |', false]);
+    },
+  },
+  {
+    id: 'table-rows-header',
+    area: 'table',
+    name: 'The header can be selected but not deleted; deleting every row leaves an empty one',
+    doc: `intro${CARET}\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nend`,
+    run: async (t) => {
+      const doc = (await t.state()).doc;
+      await t.handle(-1);
+      const picked = await t.rows();
+      await t.key('Delete');
+      const kept = (await t.state()).doc === doc;
+      await t.handle(-1, { to: 1 });
+      const all = await t.rows();
+      await t.key('Delete');
+      await sleep(100);
+      return same([picked, kept, all, (await t.state()).doc], [[-1], true, [-1, 0, 1], 'intro\n\n| a | b |\n| --- | --- |\n|  |  |\n\nend']);
+    },
+  },
+  {
+    id: 'table-rows-menu',
+    area: 'table',
+    name: 'Select row in the cell menu, then Delete selected rows on several',
+    doc: `intro${CARET}\n\n${ROWS_DOC}\n\nend`,
+    run: async (t) => {
+      await step(['clickCell', 1, 0]);
+      const menu = async (r, ...labels) => {
+        const at = await centreOf(`.cm-content [data-r="${r}"][data-c="0"]`);
+        for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: Math.round(at.x), y: Math.round(at.y), button: 'right', clickCount: 1 });
+        await sleep(150);
+        await js(`[...document.querySelectorAll('.md-tbl-menu:not([hidden]) button')].find((b) => ${JSON.stringify(labels)}.includes(b.textContent)).click()`);
+        await sleep(150);
+      };
+      await menu(1, 'Select row', '选择行');
+      const one = await t.rows();
+      await t.key('Shift+ArrowDown');
+      await menu(2, 'Delete selected rows', '删除选中的行');
+      const doc = (await t.state()).doc;
+      return same([one, doc.includes('r1c0'), doc.includes('r2c0'), doc.includes('r0c0')], [[1], false, false, true]);
+    },
+  },
+  {
+    id: 'table-rows-cell-click',
+    area: 'table',
+    name: 'Clicking a cell ends the row selection and edits the cell',
+    doc: `intro${CARET}\n\n${ROWS_DOC}\n\nend`,
+    run: async (t) => {
+      await t.handle(0, { to: 2 });
+      await step(['clickCell', 1, 1]);
+      const got = [await t.rows(), (await t.cell())[0]];
+      await t.key('End');
+      await t.type('!');
+      await sleep(250);
+      return same([...got, (await t.state()).doc.includes('| r1c0 | r1c1! |')], [[], '1,1', true]);
+    },
+  },
+
   // ---- images
   {
     id: 'image-view-button',
@@ -618,6 +843,46 @@ const t = {
     }
     await sleep(250);
   },
+  // What a click on a folder-search result does.
+  async jump(needle) {
+    await js(`(() => {
+      const v = window.__ink.view();
+      const at = v.state.doc.toString().indexOf(${JSON.stringify(needle)});
+      const { EditorView } = { EditorView: v.constructor };
+      v.dispatch({ selection: { anchor: at, head: at + ${needle.length} }, effects: EditorView.scrollIntoView(at, { y: 'center' }) });
+      v.focus();
+    })()`);
+    await sleep(250);
+  },
+  // The focused table cell and the text selected in it.
+  cell: () => js(`(() => {
+    const el = document.activeElement;
+    return [el.dataset.r === undefined ? el.className : el.dataset.r + ',' + el.dataset.c, getSelection().toString()];
+  })()`),
+  rows: () => js(`[...document.querySelectorAll('.cm-content .md-row-selected')].map((tr) => tr.rowIndex - 1)`),
+  // Presses the handle of row `r` (-1 is the header), dragging to row `to`.
+  async handle(r, { to = r, shift = false } = {}) {
+    const modifiers = shift ? ['shift'] : [];
+    const send = async (type, at, extra = {}) => {
+      win.webContents.sendInputEvent({ type, x: Math.round(at.x), y: Math.round(at.y), modifiers, ...extra });
+      await sleep(60);
+    };
+    const row = (n) => centreOf(n < 0 ? '.cm-content .md-table thead tr' : `.cm-content .md-table tbody tr:nth-child(${n + 1})`);
+    await send('mouseMove', await row(r));
+    const grip = await centreOf('.cm-content .md-row-handle:not([hidden])');
+    if (!grip) throw Error('no row handle');
+    await send('mouseMove', grip);
+    await send('mouseDown', grip, { button: 'left', clickCount: 1 });
+    await sleep(120);
+    if (to !== r) {
+      const held = { modifiers: [...modifiers, 'leftButtonDown'], button: 'left' };
+      const end = await row(to);
+      await send('mouseMove', { x: grip.x, y: (grip.y + end.y) / 2 }, held);
+      await send('mouseMove', { x: grip.x, y: end.y }, held);
+    }
+    await send('mouseUp', to === r ? grip : { x: grip.x, y: (await row(to)).y }, { button: 'left', clickCount: 1 });
+    await sleep(100);
+  },
   async run(id) {
     await js(`window.__ink.run(${JSON.stringify(id)})`);
     await sleep(100);
@@ -718,7 +983,7 @@ async function main() {
     try {
       r = await runCase(c);
     } catch (err) {
-      r = { ok: false, actual: 'error: ' + (err && err.message), expected: c.expected || c.expect || c.expectDoc };
+      r = { ok: false, actual: 'error: ' + (err && err.message), expected: c.expected || c.expect || c.expectDoc || c.name };
     }
     const known = KNOWN[c.id];
     const status = r.ok ? (known ? 'FIXED' : 'pass') : known ? 'known' : 'FAIL';

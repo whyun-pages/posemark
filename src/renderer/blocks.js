@@ -1,6 +1,6 @@
 // Block scanning + block-level widgets (code fences, tables, math, diagrams, images).
-import { WidgetType } from '@codemirror/view';
-import { undo, redo } from '@codemirror/commands';
+import { EditorView, WidgetType } from '@codemirror/view';
+import { undo, redo, isolateHistory } from '@codemirror/commands';
 import katex from 'katex';
 import { editorMermaid } from './mermaid-render.js';
 import { mdit } from './markdown.js';
@@ -9,6 +9,7 @@ import { ctx, displaySrc, imagesEpoch, parseImageTag } from './paths.js';
 import { diagramSource } from './diagrams.js';
 import { renderTex, prepareTex } from './math.js';
 import { tr } from './i18n.js';
+import { parseTable, serializeTable, serializeRows, locateTableRange } from './table-source.js';
 import { createBlockHeader, createDiagramHeader, languageLabel, openImageViewer } from './block-header.js';
 
 export { highlightCode, isDiagramLang };
@@ -335,11 +336,20 @@ export class TableWidget extends WidgetType {
       div.textContent = this.source;
     }
     const table = div.querySelector('table');
-    if (table) table.classList.add('md-table-el');
+    if (table) {
+      table.classList.add('md-table-el');
+      attachRowHandle(div, table);
+    }
     // remember which cell was clicked so the editable grid can open on it
     div.addEventListener(
       'mousedown',
       (e) => {
+        const handle = e.target.closest ? e.target.closest('.md-row-handle') : null;
+        if (handle && e.button === 0) {
+          // the grid opens with this row selected, and the drag goes on in it
+          pendingCell = { from: this.block.from, r: Number(handle.dataset.r), c: 0, rows: true };
+          return;
+        }
         const cell = e.target.closest ? e.target.closest('th,td') : null;
         if (!cell || !table) {
           pendingCell = null;
@@ -365,59 +375,58 @@ export class TableWidget extends WidgetType {
 /** The table cell currently being edited; kept outside the widget so the DOM
  *  survives the decoration rebuild that every keystroke triggers. */
 let tableEditing = null;
-/** Cell the user clicked in the rendered table, so the editor opens on it. */
+/** Cell the user clicked in the rendered table, so the editor opens on it. With `rows`, the row
+ *  handle was pressed and the editor opens with that row selected. */
 let pendingCell = null;
 
-export function splitTableRow(line) {
-  let s = line.trim();
-  if (s.startsWith('|')) s = s.slice(1);
-  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
-  const cells = [];
-  let cur = '';
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i];
-    if (ch === '\\' && s[i + 1] === '|') {
-      cur += '|';
-      i++;
-      continue;
-    }
-    if (ch === '|') {
-      cells.push(cur.trim());
-      cur = '';
-      continue;
-    }
-    cur += ch;
-  }
-  cells.push(cur.trim());
-  return cells;
-}
+/** Clipboard format of copied rows, so pasting them into a grid adds rows instead of text. */
+const ROWS_MIME = 'application/x-posemark-table-rows';
 
-export function parseTable(source) {
-  const lines = source.split('\n').filter((l) => l.trim());
-  const header = splitTableRow(lines[0] || '');
-  const aligns = splitTableRow(lines[1] || '').map((c) => {
-    const l = c.startsWith(':');
-    const r = c.endsWith(':');
-    return l && r ? 'center' : r ? 'right' : l ? 'left' : '';
-  });
-  const rows = lines.slice(2).map(splitTableRow);
-  const cols = Math.max(header.length, aligns.length, ...rows.map((r) => r.length), 1);
-  const pad = (arr) => {
-    const a = arr.slice(0, cols);
-    while (a.length < cols) a.push('');
-    return a;
+/**
+ * A grip at the left edge of the row under the mouse. One element serves the whole table; its
+ * `data-r` is the row it stands for (-1 is the header).
+ */
+function attachRowHandle(wrap, table) {
+  const handle = document.createElement('div');
+  handle.className = 'md-row-handle';
+  handle.title = tr('Select row — drag or Shift+click for more');
+  handle.hidden = true;
+  wrap.appendChild(handle);
+  const show = (row) => {
+    const box = row.getBoundingClientRect();
+    const host = wrap.getBoundingClientRect();
+    handle.dataset.r = String(row.rowIndex - 1);
+    handle.style.top = box.top - host.top + 'px';
+    handle.style.height = box.height + 'px';
+    // beside the table, or over the first cell's padding when the table fills the column
+    handle.style.left = Math.max(0, box.left - host.left + wrap.scrollLeft - 14) + 'px';
+    handle.hidden = false;
   };
-  return { header: pad(header), aligns: pad(aligns), rows: rows.map(pad) };
+  wrap.addEventListener('mousemove', (e) => {
+    if (handle.contains(e.target)) return;
+    const row = [...table.rows].find((tr) => {
+      const box = tr.getBoundingClientRect();
+      return e.clientY >= box.top && e.clientY < box.bottom;
+    });
+    if (row) show(row);
+    else handle.hidden = true;
+  });
+  wrap.addEventListener('mouseleave', () => {
+    handle.hidden = true;
+  });
+  return handle;
 }
 
-export function serializeTable(model) {
-  const esc = (c) => c.replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ').trim();
-  const row = (cells) => '| ' + cells.map(esc).join(' | ') + ' |';
-  const delim = model.aligns.map((a) =>
-    a === 'center' ? ':---:' : a === 'right' ? '---:' : a === 'left' ? ':---' : '---',
-  );
-  return [row(model.header), '| ' + delim.join(' | ') + ' |', ...model.rows.map(row)].join('\n');
-}
+/**
+ * Follows selection jumps (find, folder search, go to line, outline) into the open grid: the
+ * table keeps its DOM while the caret moves inside it, so the grid has to be told.
+ */
+export const tableJumps = EditorView.updateListener.of((u) => {
+  const st = tableEditing;
+  if (!st || st.view !== u.view || st.opening || !st.wrap.isConnected) return;
+  // a hit found from the find panel takes the focus once the panel gives it back
+  if (u.selectionSet || (u.focusChanged && u.view.hasFocus && st.hit)) st.followSelection();
+});
 
 export class EditableTableWidget extends WidgetType {
   constructor(block) {
@@ -458,17 +467,23 @@ export class EditableTableWidget extends WidgetType {
     table.className = 'md-table-el md-table-input';
     wrap.appendChild(table);
 
-    const state = { key, from, source: this.source, model, view, wrap, last: { r: -1, c: 0 }, timer: 0 };
+    const state = { key, from, source: this.source, model, view, wrap, last: { r: -1, c: 0 }, timer: 0, hit: null, opening: true };
     tableEditing = state;
+    let opened = null; // what the user pressed in the rendered table, if anything
+    // The selected rows: `anchor` is where the selection started, `head` where it was extended to;
+    // -1 is the header.
+    let rows = null;
+    let dragging = false;
     if (pendingCell && Math.abs(pendingCell.from - from) <= 4) {
       state.last = { r: pendingCell.r, c: pendingCell.c };
+      opened = pendingCell;
     }
     pendingCell = null;
 
     const serialize = () => serializeTable(model);
     // Keep the original document text until the editable table model actually changes.
     let lastSerialized = serialize();
-    const commit = () => {
+    const commit = (spec) => {
       if (state.timer) {
         clearTimeout(state.timer);
         state.timer = 0;
@@ -478,7 +493,7 @@ export class EditableTableWidget extends WidgetType {
       lastSerialized = src;
       const to = state.from + state.source.length;
       state.source = src;
-      view.dispatch({ changes: { from: state.from, to, insert: src } });
+      view.dispatch({ ...spec, changes: { from: state.from, to, insert: src } });
     };
     const schedule = () => {
       if (state.timer) clearTimeout(state.timer);
@@ -504,6 +519,74 @@ export class EditableTableWidget extends WidgetType {
       if (toEnd) caretToEnd(el);
       state.last = { r, c };
       return true;
+    };
+
+    // ---- jumps from outside (search, go to line, outline) -------------------
+    const clearHit = () => {
+      if (!state.hit) return;
+      const el = state.hit.el;
+      state.hit = null;
+      el.classList.remove('md-cell-hit');
+      if (document.activeElement !== el) el.innerHTML = inlineHtml(el.rawText());
+    };
+
+    const reveal = (el) => {
+      const box = el.getBoundingClientRect();
+      const port = view.scrollDOM.getBoundingClientRect();
+      if (box.top < port.top || box.bottom > port.bottom) el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      else if (box.left < port.left || box.right > port.right) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
+
+    // Puts the editor's selection into the cell it belongs to. While the user is typing in a
+    // field elsewhere (the find panel), the cell only shows the match and the focus stays there.
+    const showSelection = () => {
+      const sel = view.state.selection.main;
+      const end = state.from + state.source.length;
+      if (sel.from < state.from || sel.to > end) return focusCell(state.last.r, state.last.c, true);
+      const at = locateTableRange(state.source, sel.from - state.from, sel.to - state.from);
+      const el = table.querySelector(`[data-r="${at.r}"][data-c="${at.c}"]`);
+      if (!el) return;
+      clearHit();
+      clearRows();
+      state.last = { r: at.r, c: at.c };
+      const raw = el.rawText();
+      const lead = raw.length - raw.trimStart().length; // the source has the cell trimmed
+      const from = Math.min(raw.length, lead + at.start);
+      const to = Math.min(raw.length, lead + at.end);
+      const active = document.activeElement;
+      if (active && active.closest('input, textarea, .cm-panels')) {
+        state.hit = { el };
+        el.classList.add('md-cell-hit');
+        if (to > from) {
+          const mark = document.createElement('mark');
+          mark.className = 'md-cell-match';
+          mark.textContent = raw.slice(from, to);
+          el.replaceChildren(raw.slice(0, from), mark, raw.slice(to));
+        }
+      } else {
+        el.focus({ preventScroll: true });
+        if (el.textContent !== raw || el.firstElementChild) el.textContent = raw;
+        if (to > from && el.firstChild) {
+          const range = document.createRange();
+          range.setStart(el.firstChild, from);
+          range.setEnd(el.firstChild, to);
+          const dom = window.getSelection();
+          dom.removeAllRanges();
+          dom.addRange(range);
+        } else caretToEnd(el);
+      }
+      // after CodeMirror's own scroll, which only knows the table as one block
+      requestAnimationFrame(() => {
+        if (el.isConnected) reveal(el);
+      });
+    };
+
+    state.followSelection = () => {
+      requestAnimationFrame(() => {
+        if (tableEditing !== state || !wrap.isConnected) return;
+        const sel = view.state.selection.main;
+        if (sel.from >= state.from && sel.to <= state.from + state.source.length) showSelection();
+      });
     };
 
     const exitTable = (up) => {
@@ -605,12 +688,17 @@ export class EditableTableWidget extends WidgetType {
       cell.contentEditable = 'true';
       cell.spellcheck = false;
       const raw = () => ((header ? model.header : model.rows[r]) || [])[c] ?? '';
+      cell.rawText = raw;
       // idle cells show their inline Markdown rendered; focusing a cell shows the source
       cell.innerHTML = inlineHtml(raw());
       if (model.aligns[c]) cell.style.textAlign = model.aligns[c];
       let clickAt = null;
 
       cell.addEventListener('mousedown', (e) => {
+        if (e.button === 2 && rowSelected(r)) {
+          e.preventDefault(); // keep the selected rows for the menu
+          return;
+        }
         clickAt = { x: e.clientX, y: e.clientY };
       });
       cell.addEventListener('input', () => {
@@ -619,6 +707,8 @@ export class EditableTableWidget extends WidgetType {
         schedule();
       });
       cell.addEventListener('focus', () => {
+        clearHit();
+        clearRows();
         state.last = { r, c };
         if (cell.querySelector('*')) {
           const at = clickAt;
@@ -642,6 +732,7 @@ export class EditableTableWidget extends WidgetType {
         e.preventDefault();
         e.stopPropagation();
         commit();
+        if (!rowSelected(r)) clearRows();
         openMenu(e.clientX, e.clientY, r, c);
       });
       const insertLineBreak = () => {
@@ -693,6 +784,7 @@ export class EditableTableWidget extends WidgetType {
         }
       });
       cell.addEventListener('paste', (e) => {
+        if (pasteRows(e, r)) return;
         const text = (e.clipboardData || window.clipboardData)?.getData('text/plain') || '';
         if (!text) return;
         e.preventDefault();
@@ -709,6 +801,8 @@ export class EditableTableWidget extends WidgetType {
     table.appendChild(tbody);
 
     function render() {
+      clearRows();
+      state.hit = null;
       thead.textContent = '';
       tbody.textContent = '';
       const n = colsOf();
@@ -722,6 +816,163 @@ export class EditableTableWidget extends WidgetType {
       }
     }
     render();
+
+    // ---- selected rows ---------------------------------------------------
+    const rowRange = () => ({ from: Math.min(rows.anchor, rows.head), to: Math.max(rows.anchor, rows.head) });
+
+    function rowSelected(r) {
+      if (!rows) return false;
+      const { from, to } = rowRange();
+      return r >= from && r <= to;
+    }
+
+    function clearRows() {
+      if (!rows) return;
+      rows = null;
+      wrap.classList.remove('md-rows-selected');
+      for (const row of table.rows) row.classList.remove('md-row-selected');
+    }
+
+    function selectRows(anchor, head) {
+      clearHit();
+      // the grid itself holds the focus, so the keys reach it and no cell is being edited
+      if (document.activeElement !== wrap) wrap.focus({ preventScroll: true });
+      const top = model.rows.length - 1;
+      rows = { anchor: Math.min(anchor, top), head: Math.min(head, top) };
+      state.last = { r: rows.head, c: state.last.c };
+      const { from, to } = rowRange();
+      wrap.classList.add('md-rows-selected');
+      for (const row of table.rows) row.classList.toggle('md-row-selected', rowSelected(row.rowIndex - 1));
+      // A real selection over the rows keeps Copy and Cut enabled; its own colour is hidden.
+      const range = document.createRange();
+      range.setStartBefore(table.rows[from + 1]);
+      range.setEndAfter(table.rows[to + 1]);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+
+    // The header stays: a Markdown table cannot do without one. Nor without a body row here, so
+    // deleting them all leaves an empty one.
+    function deleteRows() {
+      const from = Math.max(0, rowRange().from);
+      const { to } = rowRange();
+      if (to < 0) return;
+      commit();
+      model.rows.splice(from, to - from + 1);
+      if (!model.rows.length) model.rows.push(new Array(colsOf()).fill(''));
+      render();
+      commit({ annotations: isolateHistory.of('full'), userEvent: 'delete' });
+      focusCell(Math.min(from, model.rows.length - 1), state.last.c, true);
+    }
+
+    function copyRows(data) {
+      const { from, to } = rowRange();
+      const cells = [];
+      for (let r = from; r <= to; r++) cells.push(r < 0 ? model.header : model.rows[r]);
+      const html = (raw) => {
+        try {
+          return mdit.renderInline(raw.trim(), { docPath: ctx.docPath });
+        } catch {
+          return mdit.utils.escapeHtml(raw);
+        }
+      };
+      const line = (row, tag) => '<tr>' + row.map((raw) => `<${tag}>${html(raw)}</${tag}>`).join('') + '</tr>';
+      const head = from < 0 ? `<thead>${line(cells[0], 'th')}</thead>` : '';
+      const body = cells.slice(from < 0 ? 1 : 0).map((row) => line(row, 'td')).join('');
+      data.setData('text/plain', serializeRows(model, from, to));
+      data.setData('text/html', `<table>${head}${body ? `<tbody>${body}</tbody>` : ''}</table>`);
+      data.setData(ROWS_MIME, JSON.stringify(cells));
+    }
+
+    // Rows copied from a grid go in under row `r`, fitted to this table's columns.
+    function pasteRows(e, r) {
+      let cells = null;
+      try {
+        cells = JSON.parse(e.clipboardData?.getData(ROWS_MIME) || 'null');
+      } catch {
+        /* not ours */
+      }
+      if (!Array.isArray(cells) || !cells.length) return false;
+      e.preventDefault();
+      e.stopPropagation();
+      commit();
+      const n = colsOf();
+      const fitted = cells.map((row) => Array.from({ length: n }, (_, c) => String(row[c] ?? '')));
+      model.rows.splice(r + 1, 0, ...fitted);
+      render();
+      commit({ annotations: isolateHistory.of('full'), userEvent: 'input.paste' });
+      selectRows(r + 1, r + fitted.length);
+      return true;
+    }
+
+    wrap.tabIndex = -1;
+    wrap.addEventListener('keydown', (e) => {
+      if (e.target !== wrap || !rows) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (key === 'delete' || key === 'backspace') deleteRows();
+      else if (key === 'escape' || key === 'enter') {
+        const { head } = rows;
+        clearRows();
+        focusCell(head, state.last.c, true);
+      } else if (key === 'arrowup' || key === 'arrowdown') {
+        const head = Math.max(-1, Math.min(model.rows.length - 1, rows.head + (key === 'arrowup' ? -1 : 1)));
+        selectRows(e.shiftKey ? rows.anchor : head, head);
+        reveal(table.rows[head + 1]);
+      } else if (mod && key === 'c') document.execCommand('copy');
+      else if (mod && key === 'x') document.execCommand('copy') && deleteRows();
+      else if (mod && key === 'z') (e.shiftKey ? redo : undo)(view);
+      else if (mod && key === 'y') redo(view);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    // On the document, before CodeMirror: the browser may aim these at the editor around the grid.
+    const onClipboard = (e) => {
+      if (!rows || document.activeElement !== wrap) return;
+      if (e.type === 'paste') {
+        pasteRows(e, rowRange().to);
+        return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.type === 'beforecut' || !e.clipboardData) return; // only asks whether Cut is possible
+      copyRows(e.clipboardData);
+      if (e.type === 'cut') deleteRows();
+    };
+
+    const handle = attachRowHandle(wrap, table);
+    handle.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const r = Number(handle.dataset.r);
+      selectRows(e.shiftKey ? (rows ? rows.anchor : state.last.r) : r, r);
+      dragging = true;
+    });
+    handle.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const r = Number(handle.dataset.r);
+      if (!rowSelected(r)) selectRows(r, r);
+      openMenu(e.clientX, e.clientY, r, state.last.c);
+    });
+    const onDrag = (e) => {
+      if (!dragging || !rows) return;
+      if (!(e.buttons & 1)) {
+        dragging = false;
+        return;
+      }
+      const list = [...table.rows];
+      const under = list.findIndex((row) => e.clientY < row.getBoundingClientRect().bottom);
+      const r = (under < 0 ? list.length - 1 : under) - 1;
+      if (r !== rows.head) selectRows(rows.anchor, r);
+    };
+    const onDragEnd = () => {
+      dragging = false;
+    };
 
     // ---- structure edits -------------------------------------------------
     function insertRow(at) {
@@ -795,9 +1046,17 @@ export class EditableTableWidget extends WidgetType {
         s.className = 'md-tbl-sep';
         menu.appendChild(s);
       };
-      add('Row above', () => insertRow(r < 0 ? 0 : r));
-      add('Row below', () => insertRow(r < 0 ? 0 : r + 1));
-      add('Delete row', () => deleteRow(r), r < 0 || model.rows.length <= 1);
+      const picked = rows ? rowRange() : null;
+      if (picked) {
+        add('Copy', () => document.execCommand('copy'));
+        add('Cut', () => document.execCommand('copy') && deleteRows(), picked.to < 0);
+      } else add('Select row', () => selectRows(r, r));
+      sep();
+      add('Row above', () => insertRow(Math.max(0, picked ? picked.from : r)));
+      add('Row below', () => insertRow(picked ? picked.to + 1 : r + 1));
+      if (picked && picked.to > picked.from) add('Delete selected rows', deleteRows);
+      else if (picked) add('Delete row', deleteRows, picked.to < 0);
+      else add('Delete row', () => deleteRow(r), r < 0 || model.rows.length <= 1);
       sep();
       add('Column left', () => insertCol(c));
       add('Column right', () => insertCol(c + 1));
@@ -813,14 +1072,23 @@ export class EditableTableWidget extends WidgetType {
     }
 
     const onDocDown = (e) => {
-      if (!menu.contains(e.target)) closeMenu();
+      if (menu.contains(e.target)) return;
+      closeMenu();
+      if (!wrap.contains(e.target)) clearRows();
     };
     const onKeyDown = (e) => {
       if (e.key === 'Escape') closeMenu();
     };
     document.addEventListener('mousedown', onDocDown, true);
     document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('mousemove', onDrag, true);
+    document.addEventListener('mouseup', onDragEnd, true);
+    const clipboardEvents = ['copy', 'cut', 'paste', 'beforecut'];
+    for (const type of clipboardEvents) document.addEventListener(type, onClipboard, true);
     state.cleanup = () => {
+      document.removeEventListener('mousemove', onDrag, true);
+      document.removeEventListener('mouseup', onDragEnd, true);
+      for (const type of clipboardEvents) document.removeEventListener(type, onClipboard, true);
       document.removeEventListener('mousedown', onDocDown, true);
       document.removeEventListener('keydown', onKeyDown, true);
       menu.remove();
@@ -848,9 +1116,13 @@ export class EditableTableWidget extends WidgetType {
     // the caret is inside this block, so take the keyboard into the grid
     wrap.__inkTable = state;
     const target = state.last;
+    if (opened && opened.rows) dragging = true; // the handle is still pressed
     requestAnimationFrame(() => {
+      state.opening = false;
       if (tableEditing !== state) return;
-      focusCell(target.r, target.c, true);
+      if (opened && opened.rows) selectRows(target.r, target.r);
+      else if (opened) focusCell(target.r, target.c, true);
+      else showSelection();
     });
     return wrap;
   }
