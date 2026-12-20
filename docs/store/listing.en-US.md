@@ -10,7 +10,7 @@ confirmed in current docs and should be re-checked against the live Partner Cent
 | Product name | must match a reserved name | `Posemark` |
 | Description | required, ≤ 10,000 chars, plain text, no HTML / code / URLs | 4,714 |
 | Short description | optional, ≤ 1,000 chars (only the first ~270 shown in some views) | 195 |
-| What's new in this version | ≤ 1,500 chars — leave blank on the first submission | 0.4.9 update text |
+| What's new in this version | ≤ 1,500 chars — leave blank on the first submission | 0.4.10 update text |
 | Product features | up to 20 items, ≤ 200 chars each, no own bullets | 20 items, longest 121 |
 | Search terms | up to 7 terms, ≤ 30 chars each; not shown to users; avoid competitor brand names and words like "free"/"best" | 7, longest 21 |
 | Screenshot captions | ≤ 200 chars each, up to 10 desktop screenshots | 7 screenshots and captions carried forward from 0.4.0, see `update-0.4.0.md` |
@@ -121,16 +121,10 @@ markdown to pdf
 
 ## What's new in this version
 
-Text for the 0.4.9 update.
+Text for the 0.4.10 update.
 
 ```
-Tables: hovering a row now shows a handle at its left edge. Click it to select the whole row, or drag or Shift+click to select several, then copy, cut or delete them. Copied rows paste back into a table as rows.
-
-Tables: search, go to line and the outline now take you straight to the matching table cell and select the text.
-
-Select All: fixed Ctrl+A in documents with a table or formula, where copying got nothing and a right-click cleared the selection.
-
-Code highlighting: a faster highlighting engine greatly reduces the pause when a code block in a complex language such as C++ first appears in a document. Also fixed the first line of a code block sometimes being only half colored.
+Copy for WeChat: fixed long lines in code blocks showing extra-wide spaces when they wrap on a phone after pasting into the WeChat Official Account editor.
 ```
 
 ## Copyright and trademark info
