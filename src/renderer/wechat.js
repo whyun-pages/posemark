@@ -75,6 +75,7 @@ function readTokens(cs) {
     hlKeyword: v('--hl-keyword', '#cf222e'),
     hlString: v('--hl-string', '#0a3069'),
     hlNumber: v('--hl-number', '#0550ae'),
+    hlAttr: v('--hl-attr', v('--hl-number', '#0550ae')),
     hlTitle: v('--hl-title', '#8250df'),
     hlBuiltin: v('--hl-builtin', '#953800'),
     hlVariable: v('--hl-variable', '#24292f'),
@@ -90,6 +91,7 @@ function hlStyle(cls, T) {
   if (has('keyword') || has('selector-tag') || has('literal') || has('type')) return `color:${T.hlKeyword}`;
   if (has('string') || has('regexp') || has('addition') || has('attribute')) return `color:${T.hlString}`;
   if (has('number') || has('symbol') || has('bullet')) return `color:${T.hlNumber}`;
+  if (cls.split(/\s+/).includes('hljs-attr')) return `color:${T.hlAttr}`;
   if (has('title') || has('section') || has('name')) return `color:${T.hlTitle}`;
   if (has('built_in')) return `color:${T.hlBuiltin}`;
   if (has('variable') || has('template-variable') || has('params')) return `color:${T.hlVariable}`;
