@@ -275,6 +275,11 @@ module.exports = {
   'Align left': '左对齐',
   'Align center': '居中',
   'Align right': '右对齐',
+  // labels over the live previews under a block being edited (shown upper-case in English)
+  math: '公式',
+  preview: '预览',
+  diagram: '图表',
+  image: '图片',
   'Tab next cell · Enter next row · Esc done · right-click for rows/columns': 'Tab 下一格 · Enter 下一行 · Esc 完成 · 右键编辑行列',
   'Rows, columns, alignment': '行、列、对齐',
   'Rendering…': '渲染中…',
@@ -620,6 +625,8 @@ module.exports = {
   'Copy preview HTML': '复制预览 HTML',
   // the DOM translator trims surrounding spaces
   '· updating…': '· 更新中…',
+  '· current document': '· 当前文档',
+  '· sample document': '· 示例文档',
   '· preview failed: {e}': '· 预览失败：{e}',
   'H2 style': '二级标题样式',
 };

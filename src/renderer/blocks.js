@@ -1177,7 +1177,7 @@ export class MathFieldWidget extends WidgetType {
 
     const tag = document.createElement('span');
     tag.className = 'md-live-tag';
-    tag.textContent = 'math';
+    tag.textContent = tr('math');
 
     wrap.appendChild(tag);
     wrap.appendChild(input);
@@ -1273,7 +1273,7 @@ function previewShell(className, label) {
   wrap.className = 'md-block md-live ' + className;
   const tag = document.createElement('span');
   tag.className = 'md-live-tag';
-  tag.textContent = label;
+  tag.textContent = tr(label);
   wrap.appendChild(tag);
   const body = document.createElement('div');
   body.className = 'md-live-body';

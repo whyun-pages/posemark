@@ -26,6 +26,7 @@ import {
   ctx,
 } from './blocks.js';
 import { emojiFor } from './emoji.js';
+import { tr } from './i18n.js';
 import { numberEquations, prepareTex, renderTex, TEXT_REF_RE, renderRefText } from './math.js';
 
 // ---------------------------------------------------------------------------
@@ -254,7 +255,8 @@ class AlertTitleWidget extends WidgetType {
     p.setAttribute('d', ALERT_ICON[this.type] || ALERT_ICON.note);
     svg.appendChild(p);
     const label = document.createElement('span');
-    label.textContent = this.type[0].toUpperCase() + this.type.slice(1);
+    // the editor is outside the DOM translator's reach (user text), so translate here
+    label.textContent = tr(this.type[0].toUpperCase() + this.type.slice(1));
     span.append(svg, label);
     return span;
   }

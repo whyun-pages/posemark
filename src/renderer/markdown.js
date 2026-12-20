@@ -7,6 +7,7 @@ import { highlighter, isDiagramLang, parseInfo, shikiLang, shikiOptions } from '
 import { ctx, resolveSrc, displaySrc } from './paths.js';
 import { diagramSource } from './diagrams.js';
 import { renderTex, numberEquations, prepareTex, labelsOf, renderRefText } from './math.js';
+import { tr } from './i18n.js';
 
 export const mdit = new MarkdownIt({
   html: true,
@@ -53,7 +54,8 @@ mdit.core.ruler.before('inline', 'posemark_alerts', (state) => {
       }
     }
     const title = new state.Token('html_block', '', 0);
-    title.content = `<p class="markdown-alert-title">${type[0].toUpperCase()}${type.slice(1)}</p>\n`;
+    // in the interface language, like GitHub's own alert titles (exports and the WeChat copy)
+    title.content = `<p class="markdown-alert-title">${tr(type[0].toUpperCase() + type.slice(1))}</p>\n`;
     inline.content = inline.content.slice(m[0].length);
     if (inline.content.trim()) tokens.splice(i + 1, 0, title);
     else tokens.splice(i + 1, 3, title);
