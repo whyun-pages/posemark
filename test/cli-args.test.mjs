@@ -78,3 +78,12 @@ test('export errors', () => {
   assert.match(parse(['export', 'a.md', '-f']).error, /-f needs a value/);
   assert.match(parse(['export', 'a.md', '--set', 'oops']).error, /key=value/);
 });
+
+test('export --no-project ignores posemark.yml', () => {
+  assert.equal(parse(['export', 'a.md']).noProject, false);
+  const r = parse(['export', '--no-project', 'a.md']);
+  assert.equal(r.error, null);
+  assert.equal(r.noProject, true);
+  assert.deepEqual(r.inputs, [path.resolve(cwd, 'a.md')]);
+  assert.match(helpText(), /--no-project/);
+});

@@ -16,6 +16,7 @@ const { setPdfInfo } = require('./pdf-info');
 const searchReplace = require('./search-replace');
 const { decodeText, encodeText } = require('./text-encoding');
 const i18n = require('./i18n');
+const projectConfig = require('./project-config');
 
 const MD_EXT = ['md', 'markdown', 'mmd', 'mdown', 'mkd', 'mdwn', 'mdtxt', 'mdtext', 'txt', 'text', 'rmd'];
 const isDev = !!process.env.POSEMARK_DEV;
@@ -106,6 +107,8 @@ function createWindow(initial = {}) {
     initial: { ...initial, first: firstWindow },
     watcher: null,
     docWatcher: null,
+    projectWatcher: null, // the folder of the window's posemark.yml (see project:load)
+    projectTimer: null,
     watchTimer: null,
     watchQueue: new Set(),
     allowClose: false,
@@ -142,6 +145,7 @@ function createWindow(initial = {}) {
   win.on('closed', () => {
     if (initial.waitToken) releaseWaitToken(initial.waitToken); // `posemark --wait` returns
     stopWatch(entry);
+    watchProject(entry, null);
     if (entry.state.path) rememberClosed(entry.state.path);
     if (entry.draft) liveDrafts.delete(entry.draft);
     windows.delete(win.id);
@@ -747,6 +751,46 @@ function startWatch(entry, dir) {
 }
 
 // ---------------------------------------------------------------------------
+// project settings (posemark.yml): found from the window's document / folder, watched while used
+// ---------------------------------------------------------------------------
+// The folder holding the config is watched (not the file), so an editor that saves by replacing
+// the file, or deleting and re-creating it, is still seen. A new posemark.yml inside the sidebar
+// folder or next to the document arrives through tree:changed instead (the renderer checks names).
+function watchProject(entry, root) {
+  if (entry.projectWatcher && entry.projectWatcher.root === root) return;
+  closeWatcher(entry.projectWatcher);
+  clearTimeout(entry.projectTimer);
+  entry.projectWatcher = null;
+  if (!root) return;
+  try {
+    const w = fs.watch(root, { persistent: false }, (_event, filename) => {
+      if (filename && !projectConfig.isConfigName(filename)) return;
+      clearTimeout(entry.projectTimer);
+      entry.projectTimer = setTimeout(() => {
+        if (!entry.win.isDestroyed()) entry.win.webContents.send('project:changed');
+      }, 200);
+    });
+    w.root = root;
+    w.on('error', () => watchProject(entry, null));
+    entry.projectWatcher = w;
+  } catch {
+    /* the folder is gone; the next load finds whatever is there */
+  }
+}
+
+// Where File › Project Settings… creates a new posemark.yml: the repository root above `dir`, or
+// `dir` itself outside a repository.
+function newProjectConfigPath(dir) {
+  let cur = path.resolve(dir);
+  for (;;) {
+    if (fs.existsSync(path.join(cur, '.git'))) return path.join(cur, projectConfig.FILE_NAMES[0]);
+    const parent = path.dirname(cur);
+    if (parent === cur) return path.join(path.resolve(dir), projectConfig.FILE_NAMES[0]);
+    cur = parent;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // search across the folder (Ctrl+Shift+F)
 // ---------------------------------------------------------------------------
 async function searchFolder({ dir, query, caseSensitive = false, wholeWord = false, regex = false, maxResults = 2000 }) {
@@ -1123,26 +1167,28 @@ const EXPORT_FORMATS = {
   png: { name: 'PNG Image', ext: 'png' },
 };
 
-// Where the save dialog starts: the export folder preference, else next to the document.
-function exportDefaultPath(docPath, ext) {
+// Where the save dialog starts: the export folder preference, else next to the document. The
+// renderer sends the folder it resolved (posemark.yml may set one); otherwise the preference.
+function exportDefaultPath(docPath, ext, folder = cfg('exportFolder')) {
   const name = `${docPath ? path.basename(docPath).replace(/\.[^.]+$/, '') : 'Untitled'}.${ext}`;
-  const dir = cfg('exportFolder') || (docPath ? path.dirname(docPath) : app.getPath('documents'));
+  const dir = folder || (docPath ? path.dirname(docPath) : app.getPath('documents'));
   return path.join(dir, name);
 }
 
-// payload: { format, html, docPath, pdf, info, width, previous }
+// payload: { format, html, docPath, exportFolder, pdf, info, width, previous }
 // `previous` skips the dialog and writes into the folder of the last export.
 async function exportDocument(win, payload) {
   const format = EXPORT_FORMATS[payload.format];
   if (!format) throw new Error(`unknown export format ${payload.format}`);
+  const defaultPath = exportDefaultPath(payload.docPath, format.ext, payload.exportFolder !== undefined ? payload.exportFolder : cfg('exportFolder'));
   let target;
   if (payload.previous) {
     const last = cfg('lastExport');
-    const dir = (last && last.dir) || path.dirname(exportDefaultPath(payload.docPath, format.ext));
-    target = path.join(dir, path.basename(exportDefaultPath(payload.docPath, format.ext)));
+    const dir = (last && last.dir) || path.dirname(defaultPath);
+    target = path.join(dir, path.basename(defaultPath));
   } else {
     const res = await dialog.showSaveDialog(win, {
-      defaultPath: exportDefaultPath(payload.docPath, format.ext),
+      defaultPath,
       filters: [{ name: format.name, extensions: [format.ext] }],
     });
     if (res.canceled || !res.filePath) return null;
@@ -1324,6 +1370,7 @@ async function runCliExport(cli) {
     if (Date.now() > deadline) throw new Error('the editor did not start');
     await new Promise((r) => setTimeout(r, 100));
   }
+  if (cli.noProject) await js('window.__ink.useProject(false)');
   const ext = { html: 'html', 'html-plain': 'html', pdf: 'pdf', png: 'png', wechat: 'html' }[cli.format];
   const many = cli.inputs.length > 1;
   const outIsDir = !!cli.out && (many || /[\\/]$/.test(cli.out) || (fs.existsSync(cli.out) && fs.statSync(cli.out).isDirectory()));
@@ -1336,6 +1383,12 @@ async function runCliExport(cli) {
     try {
       await js(`window.__ink.openPath(${JSON.stringify(file)})`);
       await new Promise((r) => setTimeout(r, 300));
+      // a broken posemark.yml stops the export rather than silently using other settings
+      const project = await js('window.__ink.projectReady()');
+      if (project && project.error) {
+        const e = project.error;
+        throw new Error(`${rel(project.file)}${e.line ? `:${e.line}:${e.col}` : ''}: ${e.message}`);
+      }
       if (cli.format === 'wechat') {
         const { html } = await js('window.__ink.copyWeChat(true)');
         await fsp.writeFile(target, html, 'utf8');
@@ -1460,6 +1513,27 @@ function registerIpc() {
   ipcMain.handle('doc:watch', (e, dir) => {
     const entry = entryFor(e);
     return entry ? startDocWatch(entry, dir) : false;
+  });
+  // { docPath, folder } → the project settings that apply (see project-config.js)
+  ipcMain.handle('project:load', (e, { docPath = null, folder = null } = {}) => {
+    const start = docPath ? path.dirname(docPath) : folder;
+    const project = projectConfig.loadProject(start);
+    const entry = entryFor(e);
+    if (entry) watchProject(entry, project.root);
+    return project;
+  });
+  // File › Project Settings…: open the posemark.yml in use, or create one from the template
+  ipcMain.handle('project:open', async (_e, { file = null, dir = null } = {}) => {
+    let target = file && projectConfig.isConfigName(path.basename(file)) ? file : null;
+    if (!target) {
+      if (!dir) return null;
+      target = newProjectConfigPath(dir);
+      if (!fs.existsSync(target)) await fsp.writeFile(target, projectConfig.TEMPLATE, 'utf8');
+    }
+    // no program registered for .yml: show the file in its folder instead
+    const err = await shell.openPath(target);
+    if (err) shell.showItemInFolder(target);
+    return target;
   });
   ipcMain.handle('search:folder', (_e, payload) => searchFolder(payload || {}));
   ipcMain.handle('search:replacePreview', (_e, payload) => previewReplaceInFolder(payload || {}));

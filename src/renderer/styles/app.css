@@ -614,6 +614,12 @@ body.resizing { cursor: col-resize; user-select: none; }
 /* ---------------- status bar: word count popover ---------------- */
 .stat-btn { padding: 0; font: inherit; color: inherit; border-radius: 4px; }
 .stat-btn:hover, .stat-btn.on { color: var(--fg); }
+/* posemark.yml in use: amber when some lines were ignored, red when the file cannot be read */
+#stat-project { white-space: nowrap; }
+#stat-project::before { content: '⚙ '; }
+#stat-project.warn { color: #b7791f; }
+#stat-project.error { color: var(--danger); }
+.pref-override { display: block; margin-top: 2px; font-size: 11.5px; color: #b7791f; }
 #main { position: relative; }
 .wordcount {
   position: absolute;

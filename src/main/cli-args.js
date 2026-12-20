@@ -42,7 +42,7 @@ function parseCli(argv, { defaultApp = false, cwd = process.cwd(), kind = statKi
     const appArg = args.findIndex((a) => a && !a.startsWith('-'));
     if (appArg >= 0) args.splice(appArg, 1);
   }
-  const out = { command: 'open', paths: [], newWindow: false, wait: false, format: 'html', out: null, overrides: {}, inputs: [], error: null };
+  const out = { command: 'open', paths: [], newWindow: false, wait: false, format: 'html', out: null, overrides: {}, noProject: false, inputs: [], error: null };
   const missing = [];
   const positional = [];
   const need = (i, flag) => {
@@ -72,6 +72,10 @@ function parseCli(argv, { defaultApp = false, cwd = process.cwd(), kind = statKi
     }
     if (a === '--landscape') {
       out.overrides[SETTINGS.landscape] = 'true';
+      continue;
+    }
+    if (a === '--no-project') {
+      out.noProject = true;
       continue;
     }
     if (a === '--no-outline' || a === '--outline') {
@@ -160,6 +164,7 @@ Export (no window is shown; output goes next to each file unless -o is given)
       --footer <text>    PDF footer
       --outline          HTML with the outline panel      --no-outline  without
       --set <key=value>  any front matter export key (pdf-h1-page-break, html-head, …)
+      --no-project       ignore posemark.yml (project settings found above each file)
 `;
 }
 

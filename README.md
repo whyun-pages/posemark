@@ -311,6 +311,17 @@ See [website export notes](src/renderer/site-export/README.md) for scope and ver
   `pdf-landscape`, `pdf-margin` (`20` / `20 15` / `t r b l`, mm) and `pdf-margin-top`…,
   `pdf-header`, `pdf-footer`, `pdf-h1-page-break`, `html-outline`, `html-head` / `html-body`
   (`|` block scalars work), `image-width`
+- **Project settings**: a `posemark.yml` (or `posemark.yaml`) applies to every document in its folder
+  and below — like a default front matter for the whole project, with the same keys
+  (`export-theme: night`, `pdf-paper: A4`, `image-folder: images/${filename}`,
+  `preserve-line-breaks: true`, `wechat-accent: "#d4380d"`…; camelCase names from Preferences work
+  too). Order: Preferences → `posemark.yml` → the document's front matter → command line. The file
+  is looked up from the document's folder upwards, stopping at the folder that holds `.git`, and is
+  re-read when it changes. Only document, rendering and export settings are taken; personal ones
+  (UI language, editor theme, font size…) and the image uploader settings are refused, so a cloned
+  repository cannot run anything. `File › Project Settings…` opens the file (or creates a commented
+  template); a ⚙ in the status bar shows it is in use — amber when lines were ignored, red when the
+  YAML cannot be read (then none of it applies) — and Preferences mark the settings it overrides
 - Copy as HTML, copy as Markdown
 - **Copy for WeChat** (`Ctrl+Alt+C`, also in the editor's right-click menu) — see below
 
@@ -379,6 +390,8 @@ posemark --help
 `export` renders in a hidden window and writes next to each file unless `-o` names a file (one
 input) or a folder; the options are the same front matter keys a document can carry, so
 `--set key=value` takes any of them. A running Posemark is reused for `open`, never for `export`.
+A `posemark.yml` above a file applies as in the editor (`--no-project` ignores it); if it cannot be
+parsed, that file is not exported and the exit code is 1.
 
 How `posemark` gets on PATH: the Windows installer has a page for it (it adds `bin\posemark.cmd`'s
 folder to the user or machine PATH and the uninstaller removes it again); on macOS use

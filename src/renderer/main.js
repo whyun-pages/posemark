@@ -56,7 +56,12 @@ const debounce = (fn, ms) => {
 };
 
 const S = {
+  // what applies: the user's config with the project's posemark.yml on top (recomputeConfig)
   config: {},
+  // the user's own config, as Preferences shows and edits it
+  globalConfig: {},
+  // posemark.yml for the document / folder: { root, file, values, warnings, error }
+  project: { root: null, file: null, values: {}, warnings: [], error: null },
   view: null,
   path: null,
   dirty: false,
@@ -134,6 +139,7 @@ function updateTitle() {
 // Files outside the sidebar folder get their own directory watched (see main.js).
 let watchedDocDir = null;
 function syncDocWatch() {
+  refreshProject();
   const dir = S.path && !(S.folder && underPath(S.path, S.folder)) ? dirOf(S.path) : null;
   if (samePath(dir, watchedDocDir) || (!dir && !watchedDocDir)) return;
   watchedDocDir = dir;
@@ -1002,7 +1008,7 @@ function treeMenuItems(target) {
 // Sort order / hidden files / file types for the sidebar (the ⋯ button and the background menu).
 function treeViewMenuItems() {
   const setTree = async (patch) => {
-    S.config = await window.ink.setConfig(patch);
+    S.config = await setGlobalConfig(patch);
     await refreshTree();
   };
   const sort = S.config.treeSort || 'natural';
@@ -1218,7 +1224,7 @@ async function togglePinFolder(dir) {
   if (!dir) return;
   const list = (S.config.pinnedFolders || []).filter((p) => !samePath(p, dir));
   if (!isPinned(dir)) list.unshift(dir);
-  S.config = await window.ink.setConfig({ pinnedFolders: list.slice(0, 12) });
+  S.config = await setGlobalConfig({ pinnedFolders: list.slice(0, 12) });
   flashMessage(isPinned(dir) ? `Pinned ${basename(dir)}` : `Unpinned ${basename(dir)}`);
 }
 
@@ -1354,6 +1360,8 @@ function wireList() {
 const scheduleTreeRefresh = debounce(() => refreshTree(), 250);
 function onTreeChanged({ paths = [] } = {}) {
   scheduleTreeRefresh();
+  // a posemark.yml came, went or changed in the folder or next to the document
+  if (paths.some((p) => /(^|[\\/])posemark\.ya?ml$/i.test(p))) refreshProject(true);
   if (S.path && paths.some((p) => samePath(p, S.path) || samePath(p, dirOf(S.path)))) checkExternalChange();
   // only when a picture or clip changed: notes, folders and temp files cost nothing here
   const media = paths.filter((p) => IMAGE_EXT.test(p) || MEDIA_EXT.test(p));
@@ -2415,7 +2423,7 @@ function prefControl(field, themes) {
   if (field.type === 'bool') {
     input = document.createElement('input');
     input.type = 'checkbox';
-    input.checked = !!S.config[field.key];
+    input.checked = !!S.globalConfig[field.key];
     input.addEventListener('change', () => setPref(field.key, input.checked));
   } else if (field.type === 'theme') {
     input = document.createElement('select');
@@ -2423,7 +2431,7 @@ function prefControl(field, themes) {
       const opt = document.createElement('option');
       opt.value = t.id;
       opt.textContent = t.user ? `${t.name} (user)` : t.name;
-      opt.selected = t.id === S.config[field.key];
+      opt.selected = t.id === S.globalConfig[field.key];
       input.appendChild(opt);
     }
     input.addEventListener('change', () => setPref(field.key, input.value));
@@ -2440,7 +2448,7 @@ function prefControl(field, themes) {
     input.className = 'pref-folder';
     const text = document.createElement('input');
     text.type = 'text';
-    text.value = S.config[field.key] || '';
+    text.value = S.globalConfig[field.key] || '';
     text.placeholder = 'Choose a folder…';
     text.addEventListener('change', () => setPref(field.key, text.value.trim()));
     const browse = document.createElement('button');
@@ -2448,7 +2456,7 @@ function prefControl(field, themes) {
     browse.textContent = 'Browse…';
     browse.addEventListener('click', async (e) => {
       e.preventDefault();
-      const dir = await window.ink.pickFolder(S.config[field.key] || S.folder || undefined);
+      const dir = await window.ink.pickFolder(S.globalConfig[field.key] || S.folder || undefined);
       if (dir) {
         text.value = dir;
         await setPref(field.key, dir);
@@ -2462,7 +2470,7 @@ function prefControl(field, themes) {
       const opt = document.createElement('option');
       opt.value = String(value);
       opt.textContent = text;
-      opt.selected = String(value) === String(S.config[field.key]);
+      opt.selected = String(value) === String(S.globalConfig[field.key]);
       input.appendChild(opt);
     }
     // keep numbers numeric in the config
@@ -2474,14 +2482,14 @@ function prefControl(field, themes) {
     input.className = 'pref-color';
     const pick = document.createElement('input');
     pick.type = 'color';
-    pick.value = S.config[field.key] || '#1f6feb';
+    pick.value = S.globalConfig[field.key] || '#1f6feb';
     const reset = document.createElement('button');
     reset.className = 'pref-btn';
     reset.textContent = 'Theme';
     reset.title = "Use the theme's colour";
     const sync = () => {
-      pick.classList.toggle('unset', !S.config[field.key]);
-      reset.disabled = !S.config[field.key];
+      pick.classList.toggle('unset', !S.globalConfig[field.key]);
+      reset.disabled = !S.globalConfig[field.key];
     };
     pick.addEventListener('change', async () => {
       await setPref(field.key, pick.value);
@@ -2499,18 +2507,18 @@ function prefControl(field, themes) {
     input.type = 'number';
     input.min = field.min;
     input.max = field.max;
-    input.value = S.config[field.key];
+    input.value = S.globalConfig[field.key];
     input.addEventListener('change', () => setPref(field.key, Number(input.value)));
   } else if (field.type === 'textarea') {
     input = document.createElement('textarea');
     input.rows = 4;
     input.spellcheck = false;
-    input.value = S.config[field.key] || '';
+    input.value = S.globalConfig[field.key] || '';
     input.addEventListener('change', () => setPref(field.key, input.value));
   } else {
     input = document.createElement('input');
     input.type = 'text';
-    input.value = S.config[field.key] || '';
+    input.value = S.globalConfig[field.key] || '';
     input.addEventListener('change', () => setPref(field.key, input.value.trim()));
   }
   return input;
@@ -2531,6 +2539,15 @@ function prefRow(field, themes) {
     hint.className = 'pref-hint';
     hint.textContent = field.hint;
     text.appendChild(hint);
+  }
+  // Preferences edit the user's config; say when the project's posemark.yml decides instead
+  if (field.key && S.project.values && Object.prototype.hasOwnProperty.call(S.project.values, field.key)) {
+    const note = document.createElement('span');
+    note.className = 'pref-override';
+    const v = S.project.values[field.key];
+    note.textContent = `Overridden by posemark.yml: ${typeof v === 'boolean' ? (v ? 'on' : 'off') : v === '' ? '(empty)' : v}`;
+    note.title = S.project.file;
+    text.appendChild(note);
   }
   const input = prefControl(field, themes);
   // checkboxes sit before their label, like a native settings pane
@@ -2554,8 +2571,8 @@ function renderPrefs(themes) {
   if (panel) {
     renderWeChatPanel(body, $('#prefs-actions'), {
       themes,
-      config: () => S.config,
-      save: async (patch) => (S.config = await window.ink.setConfig(patch)),
+      config: () => S.globalConfig,
+      save: async (patch) => (S.config = await setGlobalConfig(patch)),
       source: () => S.view.state.doc.toString(),
       docPath: S.path,
       docName: S.path ? basename(S.path) : 'Untitled',
@@ -2614,10 +2631,98 @@ async function openPrefs(section) {
 }
 
 async function setPref(key, value) {
-  S.config = await window.ink.setConfig({ [key]: value });
+  S.config = await setGlobalConfig({ [key]: value });
   applyRuntimeConfig();
   // switching auto save on should not leave the current edits waiting for the next keystroke
   if (key === 'autoSave' && value && S.path && S.dirty) await save();
+}
+
+// ---------------------------------------------------------------------------
+// project settings (posemark.yml, see src/main/project-config.js)
+// ---------------------------------------------------------------------------
+const NO_PROJECT = { root: null, file: null, values: {}, warnings: [], error: null };
+let projectEnabled = true; // `posemark export --no-project`
+let projectKey = null; // what the last load was for
+let projectLoading = Promise.resolve(NO_PROJECT);
+
+function recomputeConfig() {
+  S.config = { ...S.globalConfig, ...(S.project.values || {}) };
+}
+
+// Preferences write the user's config; the project still applies on top.
+async function setGlobalConfig(patch) {
+  S.globalConfig = await window.ink.setConfig(patch);
+  recomputeConfig();
+  return S.config;
+}
+
+// Load the posemark.yml for the current document (or, without one, the sidebar folder). Cheap
+// when nothing changed; `force` re-reads after the file itself changed.
+function refreshProject(force = false) {
+  const docPath = S.path || null;
+  const folder = S.folder || null;
+  const key = `${projectEnabled}|${docPath ? dirOf(docPath) : ''}|${folder || ''}`;
+  if (!force && key === projectKey) return projectLoading;
+  projectKey = key;
+  projectLoading = (async () => {
+    let project = NO_PROJECT;
+    if (projectEnabled && (docPath || folder)) {
+      try {
+        project = await window.ink.loadProject({ docPath, folder });
+      } catch (err) {
+        project = { ...NO_PROJECT, error: { message: String(err.message || err), line: 0, col: 0 } };
+      }
+    }
+    if (key !== projectKey) return projectLoading; // a newer load is under way
+    const before = S.project;
+    S.project = project;
+    if (JSON.stringify(before) !== JSON.stringify(project)) {
+      recomputeConfig();
+      applyRuntimeConfig();
+      renderProjectStatus();
+      const err = project.error;
+      if (err && JSON.stringify(err) !== JSON.stringify(before.error)) {
+        flashMessage(`posemark.yml is not used: ${projectErrorText(err)}`);
+      }
+    }
+    return project;
+  })();
+  return projectLoading;
+}
+
+// the position is translated here; the message itself comes from the YAML parser (English)
+const projectErrorText = (e) => (e.line ? `${tr(`Line ${e.line}, column ${e.col}`)}: ${tr(e.message)}` : tr(e.message));
+
+// The ⚙ posemark.yml button in the status bar: amber with ignored lines, red when unusable.
+function renderProjectStatus() {
+  const el = $('#stat-project');
+  const p = S.project;
+  el.hidden = !p.file;
+  if (!p.file) return;
+  el.textContent = basename(p.file);
+  el.classList.toggle('error', !!p.error);
+  el.classList.toggle('warn', !p.error && p.warnings.length > 0);
+  const lines = [tr(`Project settings: ${p.file}`)];
+  if (p.error) lines.push(tr(`posemark.yml is not used: ${projectErrorText(p.error)}`));
+  else {
+    const n = Object.keys(p.values).length;
+    lines.push(tr(n === 1 ? '1 project setting applies' : `${n} project settings apply`));
+    for (const w of p.warnings) lines.push(`• ${w.line ? tr(`posemark.yml line ${w.line}`) + ': ' : ''}${tr(w.message)}`);
+  }
+  lines.push(tr('Click to open'));
+  el.title = lines.join('\n');
+}
+
+// File › Project Settings…: open the posemark.yml in use, or create one for the folder.
+async function openProjectSettings() {
+  const dir = S.folder || (S.path ? dirOf(S.path) : null);
+  if (!S.project.file && !dir) {
+    flashMessage('Open a folder or a document first');
+    return;
+  }
+  const file = await window.ink.openProjectConfig({ file: S.project.file, dir });
+  if (file && !S.project.file) flashMessage(`Created project settings ${file}`);
+  await refreshProject(true);
 }
 
 const PREVIEW_KEYS = ['emoji', 'githubAlerts', 'strictMode', 'inlineMath', 'lineNumbersInCode', 'codeWrap', 'mathNumbering', 'mathPhysics', 'mermaidTheme', 'mermaidSequenceNumbers', 'mermaidFlowchartCurve'];
@@ -2693,6 +2798,7 @@ function applyRuntimeConfig() {
 // `overrides` are front matter keys (export-theme, pdf-paper, …) that win over the document's own,
 // which is how `posemark export --theme night` reaches the settings.
 async function buildExport(format = 'html', overrides = null) {
+  await refreshProject(); // the document may have just been opened: its posemark.yml first
   const src = S.view.state.doc.toString();
   const meta = { ...splitFrontMatter(src).meta, ...(overrides || {}) };
   const settings = resolveExportSettings(S.config, meta);
@@ -2758,7 +2864,8 @@ async function exportAs(format, previous = false) {
   flashMessage(`Exporting ${EXPORT_NAMES[format] || format}…`);
   try {
     const { html, settings, meta, vars } = await buildExport(format);
-    const payload = { format, html, docPath: S.path, previous };
+    // the save dialog's folder: posemark.yml's export-folder (already absolute) or the preference
+    const payload = { format, html, docPath: S.path, exportFolder: settings.exportFolder || '', previous };
     if (format === 'pdf') {
       payload.pdf = pdfOptions(settings, vars);
       payload.info = pdfInfo(meta, vars.title);
@@ -2788,6 +2895,7 @@ async function copyHtml() {
 
 // Copy for 公众号: inline styles only, hard blocks rasterised, links as references.
 async function copyForWeChat(dry = false) {
+  await refreshProject();
   const src = S.view.state.doc.toString();
   const { html, text, stats } = await buildWeChatFragment(src, { docPath: S.path, style: wechatStyleFrom(S.config) });
   if (!dry) await writeRichClipboard(html, text);
@@ -2888,6 +2996,7 @@ const commands = {
   'file:save': () => save(),
   'file:saveAs': () => save({ saveAs: true }),
   'file:quickOpen': () => openQuickOpen(),
+  'file:projectSettings': () => openProjectSettings(),
   'file:clearRecent': () => window.ink.setConfig({ recentFiles: [], recentFolders: [], closedFiles: [] }),
   'tree:undo': () => undoFileOp(),
   'edit:find': () => openFind(S.view),
@@ -2987,16 +3096,16 @@ const commands = {
     setFilesView(S.filesView === 'list' ? 'tree' : 'list', { persist: true });
   },
   'view:outlineFlat': async () => {
-    S.config = await window.ink.setConfig({ outlineFlat: !S.config.outlineFlat });
+    S.config = await setGlobalConfig({ outlineFlat: !S.config.outlineFlat });
     applyRuntimeConfig();
   },
   'view:wideMode': async () => {
-    S.config = await window.ink.setConfig({ wideMode: !S.config.wideMode });
+    S.config = await setGlobalConfig({ wideMode: !S.config.wideMode });
     applyRuntimeConfig();
   },
   'view:statusBar': async () => {
     const on = !S.config.showStatusBar;
-    S.config = await window.ink.setConfig({ showStatusBar: on });
+    S.config = await setGlobalConfig({ showStatusBar: on });
     applyRuntimeConfig();
   },
   'view:zoomIn': () => setZoom(S.zoom + 0.1),
@@ -4027,7 +4136,8 @@ function wireImageDrop() {
 
 // ---------------------------------------------------------------------------
 async function boot() {
-  S.config = await window.ink.getConfig();
+  S.globalConfig = await window.ink.getConfig();
+  recomputeConfig();
   setLanguage(await window.ink.language());
   watchDom();
   document.documentElement.style.setProperty('--sidebar-width', `${S.config.sidebarWidth || 240}px`);
@@ -4153,9 +4263,12 @@ async function boot() {
   });
 
   window.ink.onConfig((cfg) => {
-    S.config = cfg;
+    S.globalConfig = cfg;
+    recomputeConfig();
     applyRuntimeConfig();
   });
+  window.ink.onProjectChanged(() => refreshProject(true));
+  $('#stat-project').addEventListener('click', () => openProjectSettings());
 
   // drag & drop markdown files
   window.addEventListener('dragover', (e) => e.preventDefault());
@@ -4195,6 +4308,12 @@ async function boot() {
       return { html, pdf: pdfOptions(settings, vars), info: pdfInfo(meta, vars.title), width: Number(settings.exportImageWidth) || 860 };
     },
     copyWeChat: (dry = true) => copyForWeChat(dry),
+    // `posemark export`: --no-project, and the project state of the file just opened
+    useProject: (on) => {
+      projectEnabled = !!on;
+      return refreshProject(true).then(() => true);
+    },
+    projectReady: () => refreshProject().then((p) => ({ file: p.file, error: p.error, values: p.values, warnings: p.warnings })),
     dropImage: (p, pos) => insertImageFromPath(p, pos),
     html2md: (html, text) => ({ plain: htmlLooksPlain(html, text), markdown: htmlToMarkdown(html) }),
     search: async (q, opts = {}) => {
