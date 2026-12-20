@@ -583,6 +583,7 @@ body.md-img-dragging * { cursor: nwse-resize !important; }
 .hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-type { color: var(--hl-keyword); }
 .hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute { color: var(--hl-string); }
 .hljs-number, .hljs-symbol, .hljs-bullet { color: var(--hl-number); }
+.hljs-attr { color: var(--hl-attr, var(--hl-number)); }
 .hljs-title, .hljs-section, .hljs-name, .hljs-function .hljs-title { color: var(--hl-title); }
 .hljs-built_in, .hljs-class .hljs-title { color: var(--hl-builtin); }
 .hljs-variable, .hljs-template-variable, .hljs-params { color: var(--hl-variable); }
