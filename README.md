@@ -337,8 +337,8 @@ flavour (the plain-text flavour carries the Markdown source, for pasting into a 
 
 ![copy for wechat](docs/screenshots/wechat.png)
 
-What you see above is the pasted result rendered with **every stylesheet stripped** — exactly the
-worst case the editor can do to it.
+Above: **Preferences › WeChat**, the style settings next to the live phone preview of the open
+document — the same stylesheet-free fragment that goes on the clipboard.
 
 Caveats: 公众号 strips `border-radius` on some elements and rewrites `<table>` widths; wide code
 blocks rely on `overflow-x: auto`, which the app-side editor honours but the phone-side preview may
@@ -409,6 +409,16 @@ syntax tree / visible line texts / block widgets, and `POSEMARK_SCROLL=<px>` scr
 `POSEMARK_JS=<script>` runs renderer code before the capture, `POSEMARK_CLIP=<script>` runs code that
 returns `{ x, y, width, height }` (CSS px) so only that region is captured, and `POSEMARK_TYPE=<text>`
 types real keystrokes into the editor (that is how the smart-typography input handler is verified).
+
+The screenshots in this README are generated from the real app — re-run after UI changes:
+
+```bash
+pnpm build && pnpm exec electron docs/tools/readme-shots.cjs            # all of docs/screenshots/
+pnpm build && pnpm exec electron docs/tools/readme-shots.cjs prefs code  # only some of them
+```
+
+It uses a temporary profile and a temporary copy of `samples/demo.md` plus the website's sample
+notes, so a running Posemark and its settings are left alone.
 
 ## Keyboard shortcuts
 
