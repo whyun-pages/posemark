@@ -1,5 +1,7 @@
 # Posemark
 
+English | [简体中文](README.zh-CN.md)
+
 A Typora-style desktop Markdown editor: you write plain Markdown, and the editor renders it in
 place — headings look like headings, tables look like tables, and the `#`, `**`, ` ``` `, `$$`
 markers only reappear on the line your caret is on.
