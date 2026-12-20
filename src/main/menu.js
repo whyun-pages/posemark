@@ -92,6 +92,7 @@ function buildMenu(opts) {
         },
         { type: 'separator' },
         item('Preferences…', 'app:preferences', 'CmdOrCtrl+,'),
+        item('Project Settings…', 'file:projectSettings'),
         ...(isMac ? [item('Install “posemark” Shell Command', 'app:installShellCommand')] : []),
         { type: 'separator' },
         isMac ? { role: 'close' } : item('Close', 'app:closeWindow', 'CmdOrCtrl+W'),

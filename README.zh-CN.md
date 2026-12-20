@@ -274,6 +274,14 @@ Windows 10 1809 或更高版本；原生扩展必须与目标架构一致。
   `pdf-landscape`、`pdf-margin`（`20` / `20 15` / `上 右 下 左`，单位 mm）以及 `pdf-margin-top` 等、
   `pdf-header`、`pdf-footer`、`pdf-h1-page-break`、`html-outline`、`html-head` / `html-body`
   （支持 `|` 块标量）、`image-width`
+- **项目设置**：文件夹里的 `posemark.yml`（或 `posemark.yaml`）对其中及子目录下的所有文档生效，
+  相当于整个项目的默认 front matter，键名也和 front matter 一样（`export-theme: night`、`pdf-paper: A4`、
+  `image-folder: images/${filename}`、`preserve-line-breaks: true`、`wechat-accent: "#d4380d"` 等；
+  偏好设置里的 camelCase 键名也能用）。优先级：偏好设置 → `posemark.yml` → 文档的 front matter → 命令行。
+  从文档所在目录往上查找，遇到含 `.git` 的目录为止，文件改动后自动重新读取。只接受文档、渲染和导出
+  相关的设置；个人设置（界面语言、编辑器主题、字号等）和图片上传设置会被拒绝，clone 下来的仓库无法借此
+  执行任何程序。「文件 › 项目设置…」打开该文件（没有时创建一份带注释的模板）；状态栏的 ⚙ 表示正在使用，
+  有被忽略的行时显示为琥珀色，YAML 无法解析时显示为红色（此时整个文件都不生效）；偏好设置里会标出被它覆盖的项
 - 复制为 HTML、复制为 Markdown
 - **复制到微信公众号**（`Ctrl+Alt+C`，编辑器右键菜单中也有）——见下文
 
@@ -335,6 +343,8 @@ posemark --help
 `export` 在隐藏窗口中渲染，默认把结果写到每个源文件旁边；`-o` 可以指定一个文件（仅一个输入时）
 或一个文件夹。选项与文档可用的 front matter 键相同，所以 `--set key=value` 接受其中任意一个。
 打开文件时会复用正在运行的 Posemark，导出时从不复用。
+文件上方的 `posemark.yml` 和在编辑器里一样生效（`--no-project` 可忽略它）；它无法解析时，该文件不会被导出，
+退出码为 1。
 
 把 `posemark` 加入 PATH 的方式：Windows 安装程序中有一页专门用于此（把 `bin\posemark.cmd`
 所在文件夹加入用户或系统 PATH，卸载时会移除）；macOS 上使用 文件 › 安装 “posemark” 命令行工具，

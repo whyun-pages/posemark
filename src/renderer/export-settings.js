@@ -1,6 +1,7 @@
 // Export settings: YAML front matter overrides, `${var}` expansion, PDF page / header / footer
 // options, PDF document properties and the collapsible HTML outline. Pure functions — the shell
 // (main.js) feeds them the config and the rendered headings.
+import configKeys from '../main/config-keys.js';
 
 export const escapeHtml = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -23,34 +24,14 @@ const num = (v) => {
 };
 const str = (v) => String(v);
 
-// CSS-like shorthand: "10" | "10 15" | "10 15 20" | "10 15 20 25" (mm, top right bottom left)
-export function parseMargins(v) {
-  const parts = String(v).trim().split(/[\s,]+/).map((x) => parseFloat(x));
-  if (!parts.length || parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
-  const [t, r = t, b = t, l = r] = parts;
-  return { pdfMarginTop: t, pdfMarginRight: r, pdfMarginBottom: b, pdfMarginLeft: l };
-}
+export const parseMargins = configKeys.parseMargins;
 
-// front matter key → [config key, parser]; keys are matched case-insensitively
-const OVERRIDES = {
-  'export-theme': ['exportTheme', str],
-  'pdf-theme': ['exportTheme', str],
-  'pdf-paper': ['pdfPaperSize', str],
-  'pdf-paper-size': ['pdfPaperSize', str],
-  'pdf-landscape': ['pdfLandscape', bool],
-  'pdf-margin-top': ['pdfMarginTop', num],
-  'pdf-margin-right': ['pdfMarginRight', num],
-  'pdf-margin-bottom': ['pdfMarginBottom', num],
-  'pdf-margin-left': ['pdfMarginLeft', num],
-  'pdf-header': ['pdfHeader', str],
-  'pdf-footer': ['pdfFooter', str],
-  'pdf-h1-page-break': ['pdfH1PageBreak', bool],
-  'pdf-page-break-before-h1': ['pdfH1PageBreak', bool],
-  'html-outline': ['htmlOutline', bool],
-  'html-head': ['htmlHead', str],
-  'html-body': ['htmlBody', str],
-  'image-width': ['exportImageWidth', num],
-};
+// front matter key → [config key, parser]; keys are matched case-insensitively. The names come
+// from the table posemark.yml uses too (src/main/config-keys.js).
+const PARSERS = { bool, num, str };
+const OVERRIDES = Object.fromEntries(
+  Object.entries(configKeys.FRONT_MATTER_ALIASES).map(([alias, key]) => [alias, [key, PARSERS[configKeys.PROJECT_KEYS[key].type]]]),
+);
 
 // The config with any export settings the document's front matter pins down.
 export function resolveExportSettings(config, meta) {
@@ -101,7 +82,7 @@ export function expandVars(template, vars, { escape = true, extra = {} } = {}) {
 // ---------------------------------------------------------------------------
 // PDF
 // ---------------------------------------------------------------------------
-export const PAPER_SIZES = ['A3', 'A4', 'A5', 'B5', 'Letter', 'Legal', 'Tabloid'];
+export const PAPER_SIZES = configKeys.PAPER_SIZES;
 const MM_PER_INCH = 25.4;
 const CUSTOM_SIZES = { B5: [176, 250] };
 

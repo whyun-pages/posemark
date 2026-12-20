@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('ink', {
   stat: (p) => ipcRenderer.invoke('file:stat', p),
   watchFolder: (dir) => ipcRenderer.invoke('folder:watch', dir),
   watchDoc: (dir) => ipcRenderer.invoke('doc:watch', dir),
+  loadProject: (payload) => ipcRenderer.invoke('project:load', payload),
+  openProjectConfig: (payload) => ipcRenderer.invoke('project:open', payload),
   searchFolder: (payload) => ipcRenderer.invoke('search:folder', payload),
   replacePreviewFolder: (payload) => ipcRenderer.invoke('search:replacePreview', payload),
   replaceInFolder: (payload) => ipcRenderer.invoke('search:replace', payload),
@@ -102,4 +104,5 @@ contextBridge.exposeInMainWorld('ink', {
   onCommand: on('menu:command'),
   onConfig: on('config:changed'),
   onTreeChanged: on('tree:changed'),
+  onProjectChanged: on('project:changed'),
 });
