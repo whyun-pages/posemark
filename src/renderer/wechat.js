@@ -100,7 +100,8 @@ function hlStyle(cls, T) {
   return '';
 }
 
-function styleFor(el, T, inPre, O) {
+// exported for tests
+export function styleFor(el, T, inPre, O) {
   const px = (n) => `${Math.round((n * O.fontSize) / 16)}px`;
   const gap = `${O.paragraphSpacing}px`;
   const tag = el.tagName.toLowerCase();
@@ -121,7 +122,7 @@ function styleFor(el, T, inPre, O) {
       const hl = hlStyle(cls, T);
       return hl || '';
     }
-    return `font-family:${MONO};font-size:13px;line-height:1.65;color:${T.fg};background:none;padding:0;white-space:pre;display:block`;
+    return `font-family:${MONO};font-size:13px;line-height:1.65;color:${T.fg};background:none;padding:0;white-space:pre;display:block;text-align:left`;
   }
 
   switch (tag) {
@@ -168,7 +169,7 @@ function styleFor(el, T, inPre, O) {
     case 'code':
       return `font-family:${MONO};font-size:13px;background:${T.codeInlineBg};color:${T.codeInlineFg};padding:2px 5px;border-radius:3px;word-break:break-all`;
     case 'pre':
-      return `margin:0 0 ${gap};padding:14px 16px;background:${T.codeBg};border:1px solid ${T.border};border-radius:6px;overflow-x:auto;white-space:pre;font-family:${MONO};font-size:13px;line-height:1.65;color:${T.fg}`;
+      return `margin:0 0 ${gap};padding:14px 16px;background:${T.codeBg};border:1px solid ${T.border};border-radius:6px;overflow-x:auto;white-space:pre;text-align:left;font-family:${MONO};font-size:13px;line-height:1.65;color:${T.fg}`;
     case 'blockquote':
       return `margin:0 0 ${gap};padding:10px 16px;border-left:4px solid ${T.quoteBar};background:${T.quoteBg};color:${T.soft};border-radius:0 4px 4px 0`;
     case 'ul':
@@ -434,7 +435,9 @@ export async function buildWeChatFragment(source, { docPath, style } = {}) {
       pre.prepend(tag);
     }
   }
-  // spaces -> no-break spaces, line breaks -> <br>: the \u516c\u4f17\u53f7 editor drops white-space:pre
+  // spaces -> no-break spaces, line breaks -> <br>: the \u516c\u4f17\u53f7 editor drops white-space:pre.
+  // Code also sets text-align:left: the article body is justified there, and a wrapped long
+  // line (e.g. `data: {...json...}`) would otherwise stretch its no-break spaces into gaps.
   for (const pre of host.querySelectorAll('pre')) hardenCodeBlock(pre);
   const images = await inlineImages(host);
   restyle(host, T, O);
