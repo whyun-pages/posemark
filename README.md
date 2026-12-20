@@ -322,9 +322,9 @@ flavour (the plain-text flavour carries the Markdown source, for pasting into a 
 
 - Every element gets a `style` attribute from a small WeChat-safe profile, coloured from the theme
   you are looking at; no `class`, no `id`, no `<style>`, no `href`.
-- The style is configurable in **Preferences › Export** (also `File › Export › Export Settings…`),
-  next to a **live preview** that runs the real copy pipeline on the open document (or a built-in
-  sample) inside a stylesheet-free frame, at phone or desktop width: colour theme cards (follow the
+- The style is configurable in **Preferences › WeChat**, next to a **live preview** that runs the
+  real copy pipeline on the open document (or a built-in sample) inside a stylesheet-free frame,
+  at phone or desktop width: colour theme cards (follow the
   editor, or any light theme — dark ones fall back to Default), accent colour, H2 style (bar /
   underline / badge / plain), font size, line height, letter and paragraph spacing, justified text,
   first-line indent, code language labels, and the 参考链接 list.
@@ -417,10 +417,13 @@ The screenshots in this README are generated from the real app — re-run after 
 ```bash
 pnpm build && pnpm exec electron docs/tools/readme-shots.cjs            # all of docs/screenshots/
 pnpm build && pnpm exec electron docs/tools/readme-shots.cjs prefs code  # only some of them
+pnpm build && pnpm exec electron docs/tools/readme-shots.cjs --lang=zh   # Chinese UI, for README.zh-CN.md
 ```
 
 It uses a temporary profile and a temporary copy of `samples/demo.md` plus the website's sample
-notes, so a running Posemark and its settings are left alone.
+notes, so a running Posemark and its settings are left alone. `--lang=zh` switches the interface to
+Chinese, uses `samples/demo.zh-CN.md` and `website/tools/我的笔记/`, and writes to
+`docs/screenshots/zh-CN/`.
 
 ## Keyboard shortcuts
 

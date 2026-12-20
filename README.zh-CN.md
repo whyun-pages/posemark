@@ -66,57 +66,57 @@ Windows 10 1809 或更高版本；原生扩展必须与目标架构一致。
 
 当前使用 Electron **45.0.0**（Chromium 156，Node 22）。
 
-![编辑器](docs/screenshots/light.png)
+![编辑器](docs/screenshots/zh-CN/light.png)
 
 就地编辑表格——点击表格，看到的是网格，而不是竖线：
 
-![表格编辑](docs/screenshots/table-edit.png)
+![表格编辑](docs/screenshots/zh-CN/table-edit.png)
 
 在任意单元格上右键，即可调整行、列和对齐方式：
 
-![表格菜单](docs/screenshots/table-menu.png)
+![表格菜单](docs/screenshots/zh-CN/table-menu.png)
 
 单元格在获得焦点前显示渲染后的行内 Markdown：
 
-![表格单元格格式](docs/screenshots/table-cells.png)
+![表格单元格格式](docs/screenshots/zh-CN/table-cells.png)
 
 编辑中的代码块：围栏标记保持可见，代码保持高亮：
 
-![代码编辑](docs/screenshots/code-edit.png)
+![代码编辑](docs/screenshots/zh-CN/code-edit.png)
 
 编辑中的公式和图表块——公式是一个输入框，渲染结果显示在下方；图表保留源码，并在下方重新渲染：
 
-![公式输入框](docs/screenshots/math-field.png)
+![公式输入框](docs/screenshots/zh-CN/math-field.png)
 
-![图表实时预览](docs/screenshots/diagram-live.png)
+![图表实时预览](docs/screenshots/zh-CN/diagram-live.png)
 
 图片也一样——图片显示在你正在编辑的 `![]()` 那一行下方：
 
-![图片实时预览](docs/screenshots/image-live.png)
+![图片实时预览](docs/screenshots/zh-CN/image-live.png)
 
 把图片文件拖到编辑器上：
 
-![拖放提示](docs/screenshots/drop-hint.png)
+![拖放提示](docs/screenshots/zh-CN/drop-hint.png)
 
 点击图片出现缩放框（写入文件的是 `![alt|320](pic.png)`）：
 
-![图片缩放](docs/screenshots/image-resize.png)
+![图片缩放](docs/screenshots/zh-CN/image-resize.png)
 
 单独一行的 `[TOC]` 会变成可点击的目录块；`[^ref]` 脚注渲染为上标数字，脚注内容集中显示在文末：
 
-![目录](docs/screenshots/toc.png)
+![目录](docs/screenshots/zh-CN/toc.png)
 
-![脚注](docs/screenshots/footnotes.png)
+![脚注](docs/screenshots/zh-CN/footnotes.png)
 
 在文件树中右键任意项，可以新建文件 / 新建文件夹 / 重命名 / 移到回收站：
 
-![文件树菜单](docs/screenshots/tree-menu.png)
+![文件树菜单](docs/screenshots/zh-CN/tree-menu.png)
 
-![代码块](docs/screenshots/code.png)
+![代码块](docs/screenshots/zh-CN/code.png)
 
-![Night 主题](docs/screenshots/night-code.png)
+![Night 主题](docs/screenshots/zh-CN/night-code.png)
 
-![偏好设置](docs/screenshots/prefs.png)
+![偏好设置](docs/screenshots/zh-CN/prefs.png)
 
 ## 已实现的功能
 
@@ -284,7 +284,7 @@ Windows 10 1809 或更高版本；原生扩展必须与目标架构一致。
 
 - 每个元素都从一套适配公众号的精简样式中获得 `style` 属性，配色取自你当前使用的主题；
   不使用 `class`、`id`、`<style>` 和 `href`。
-- 样式可以在 **偏好设置 › 导出**（也可通过 `文件 › 导出 › 导出设置…` 进入）中配置，旁边有**实时预览**：
+- 样式可以在 **偏好设置 › 公众号** 中配置，旁边有**实时预览**：
   它在不带样式表的框架中，对当前打开的文档（或内置示例）运行真实的复制流程，可切换手机或桌面宽度。
   可调整的有：配色主题卡片（跟随编辑器，或任意浅色主题——深色主题会回退到 Default）、强调色、
   二级标题样式（竖条 / 下划线 / 色块 / 普通）、字号、行高、字间距和段间距、两端对齐、首行缩进、
@@ -296,7 +296,7 @@ Windows 10 1809 或更高版本；原生扩展必须与目标架构一致。
   `<svg>`。它们在屏幕外窗口中绘制一次，并固定为 CSS 尺寸，所以行内公式仍保持行内大小。
 - 公众号内的链接无法点击，所以每个链接保留文字并加上上标编号，文末附上真实 URL 的参考链接列表。
 
-![复制到微信公众号](docs/screenshots/wechat.png)
+![复制到微信公众号](docs/screenshots/zh-CN/wechat.png)
 
 上图：**偏好设置 › 公众号**，样式设置旁边是当前文档的手机实时预览——与放到剪贴板上的是同一份不带样式表的片段。
 
@@ -369,11 +369,13 @@ pnpm exec electron . samples/demo.md --wx-test=tmp/wx
 本 README 中的截图都由真实应用生成——界面改动后请重新运行：
 
 ```bash
-pnpm build && pnpm exec electron docs/tools/readme-shots.cjs            # 生成 docs/screenshots/ 下的全部截图
-pnpm build && pnpm exec electron docs/tools/readme-shots.cjs prefs code  # 只生成其中几张
+pnpm build && pnpm exec electron docs/tools/readme-shots.cjs --lang=zh  # 中文界面，生成 docs/screenshots/zh-CN/ 下的全部截图
+pnpm build && pnpm exec electron docs/tools/readme-shots.cjs --lang=zh prefs code  # 只生成其中几张
+pnpm build && pnpm exec electron docs/tools/readme-shots.cjs            # 英文版 README 用的截图，生成到 docs/screenshots/
 ```
 
-它使用临时配置目录、`samples/demo.md` 的临时副本以及网站示例笔记，不会影响正在运行的 Posemark 及其设置。
+它使用临时配置目录、示例文档（中文用 `samples/demo.zh-CN.md`，英文用 `samples/demo.md`）的临时副本以及网站示例笔记
+（`website/tools/我的笔记/` 或 `website/tools/Notes/`），不会影响正在运行的 Posemark 及其设置。
 
 ## 快捷键
 
