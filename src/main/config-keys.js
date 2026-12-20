@@ -15,6 +15,13 @@ const str = { type: 'str' };
 const num = (min = 0, max = Infinity) => ({ type: 'num', min, max });
 const oneOf = (...values) => ({ type: 'str', values });
 
+// Values that end up inside HTML or CSS (theme file names, colours) or in file names must have a
+// plain shape: a posemark.yml can come with any repository, so it is not trusted like Preferences.
+const THEME_ID = /^[a-z0-9_-]{1,64}$/i; // the ids built-in and user themes get (user-themes.js)
+const COLOUR = /^(?:#[0-9a-f]{3,8}|[a-z]{3,20}|(?:rgb|hsl)a?\([\d\s.,%\/]+\))$/i;
+const theme = { type: 'str', hint: 'a theme name such as default or night', check: (v) => THEME_ID.test(v) };
+const colour = { type: 'str', hint: 'a colour, e.g. "#d4380d"', check: (v) => COLOUR.test(v) };
+
 // config key → { type: 'bool' | 'num' | 'str', values?, min?, max?, check? }
 const PROJECT_KEYS = {
   // writing and rendering
@@ -32,7 +39,7 @@ const PROJECT_KEYS = {
   emojiAutocomplete: bool,
   pasteHtmlAsMarkdown: bool,
   spellcheck: bool,
-  defaultExtension: str,
+  defaultExtension: { type: 'str', hint: 'a file extension such as md or markdown', check: (v) => /^\.?[a-z0-9]{1,16}$/i.test(v) },
   // math and diagrams
   mathNumbering: oneOf('none', 'ams', 'all'),
   mathPhysics: bool,
@@ -46,7 +53,7 @@ const PROJECT_KEYS = {
   imageDotSlash: bool,
   imageUrlEscape: bool,
   // export
-  exportTheme: str,
+  exportTheme: theme,
   exportFolder: str, // a relative path is relative to the project root
   exportImageWidth: num(320, 2400),
   pdfPaperSize: { type: 'str', hint: 'a paper size: A3, A4, A5, B5, Letter, Legal, Tabloid or 148x210 (mm)', check: (v) => PAPER_SIZES.some((p) => p.toLowerCase() === v.toLowerCase()) || CUSTOM_PAPER.test(v) },
@@ -62,13 +69,13 @@ const PROJECT_KEYS = {
   htmlHead: str,
   htmlBody: str,
   // Copy for WeChat
-  wechatTheme: str,
+  wechatTheme: theme,
   wechatFontSize: num(10, 30),
   wechatLineHeight: num(1, 3),
   wechatLetterSpacing: num(0, 1),
   wechatParagraphSpacing: num(0, 64),
   wechatJustify: bool,
-  wechatAccent: str,
+  wechatAccent: colour,
   wechatHeadingStyle: oneOf('bar', 'underline', 'badge', 'plain'),
   wechatFirstLineIndent: bool,
   wechatCodeLang: bool,
@@ -102,7 +109,8 @@ const kebab = (key) => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 // Every accepted spelling, lower-cased → config key: the kebab-case name, the front matter short
 // names and the camelCase name itself (so a line copied from config.json works too).
-const KEY_ALIASES = {};
+// null prototype: `constructor`, `toString`… must not look like known keys
+const KEY_ALIASES = Object.create(null);
 for (const key of Object.keys(PROJECT_KEYS)) {
   KEY_ALIASES[kebab(key)] = key;
   KEY_ALIASES[key.toLowerCase()] = key;

@@ -1479,7 +1479,9 @@ function registerIpc() {
   });
 
   ipcMain.handle('dialog:saveFileAs', async (e, payload) => {
-    const ext = cfg('defaultExtension') || 'md';
+    // the renderer sends the effective extension (posemark.yml may set it)
+    const extRaw = String(payload.extension ?? cfg('defaultExtension') ?? '').trim().replace(/^\.+/, '');
+    const ext = /^[a-z0-9]{1,16}$/i.test(extRaw) ? extRaw : 'md';
     const res = await dialog.showSaveDialog(winFor(e), {
       defaultPath: payload.defaultPath || path.join(cfg('lastFolder') || app.getPath('documents'), `Untitled.${ext}`),
       filters: mdFilters,

@@ -301,6 +301,7 @@ async function save({ saveAs = false } = {}) {
       saved = await window.ink.saveFileAs({
         content,
         defaultPath: S.path || undefined,
+        extension: S.config.defaultExtension, // the effective one: posemark.yml may set it
       });
       if (!saved) return false;
       S.path = saved.path;
@@ -2715,7 +2716,9 @@ function renderProjectStatus() {
 
 // File › Project Settings…: open the posemark.yml in use, or create one for the folder.
 async function openProjectSettings() {
-  const dir = S.folder || (S.path ? dirOf(S.path) : null);
+  await refreshProject(true); // a posemark.yml may have appeared in a folder nobody watches
+  // the same start as the lookup: the document's folder, the sidebar folder only for an untitled one
+  const dir = S.path ? dirOf(S.path) : S.folder || null;
   if (!S.project.file && !dir) {
     flashMessage('Open a folder or a document first');
     return;
@@ -2798,7 +2801,8 @@ function applyRuntimeConfig() {
 // `overrides` are front matter keys (export-theme, pdf-paper, …) that win over the document's own,
 // which is how `posemark export --theme night` reaches the settings.
 async function buildExport(format = 'html', overrides = null) {
-  await refreshProject(); // the document may have just been opened: its posemark.yml first
+  // look again every time: a posemark.yml may have appeared above the watched folders
+  await refreshProject(true);
   const src = S.view.state.doc.toString();
   const meta = { ...splitFrontMatter(src).meta, ...(overrides || {}) };
   const settings = resolveExportSettings(S.config, meta);
@@ -2895,7 +2899,7 @@ async function copyHtml() {
 
 // Copy for 公众号: inline styles only, hard blocks rasterised, links as references.
 async function copyForWeChat(dry = false) {
-  await refreshProject();
+  await refreshProject(true); // as in buildExport
   const src = S.view.state.doc.toString();
   const { html, text, stats } = await buildWeChatFragment(src, { docPath: S.path, style: wechatStyleFrom(S.config) });
   if (!dry) await writeRichClipboard(html, text);
@@ -4171,6 +4175,7 @@ async function boot() {
   window.addEventListener('focus', () => {
     checkExternalChange();
     syncDocWatch();
+    refreshProject(true); // a posemark.yml may have been added above the watched folders
     refreshChangedImages(); // e.g. back from an image editor
     if (S.image) renderImageView();
   });
@@ -4313,7 +4318,7 @@ async function boot() {
       projectEnabled = !!on;
       return refreshProject(true).then(() => true);
     },
-    projectReady: () => refreshProject().then((p) => ({ file: p.file, error: p.error, values: p.values, warnings: p.warnings })),
+    projectReady: () => refreshProject(true).then((p) => ({ file: p.file, error: p.error, values: p.values, warnings: p.warnings })),
     dropImage: (p, pos) => insertImageFromPath(p, pos),
     html2md: (html, text) => ({ plain: htmlLooksPlain(html, text), markdown: htmlToMarkdown(html) }),
     search: async (q, opts = {}) => {

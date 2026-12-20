@@ -655,6 +655,9 @@ module.exports = {
   '{key} should be a number from {min} to {max}': '{key} 应为 {min} 到 {max} 之间的数字',
   '{key} should be a number ≥ {min}': '{key} 应为不小于 {min} 的数字',
   '{key} should be a paper size: A3, A4, A5, B5, Letter, Legal, Tabloid or 148x210 (mm)': '{key} 应为纸张大小：A3、A4、A5、B5、Letter、Legal、Tabloid 或 148x210（毫米）',
+  '{key} should be a theme name such as default or night': '{key} 应为主题名，如 default 或 night',
+  '{key} should be a colour, e.g. "#d4380d"': '{key} 应为颜色，如 "#d4380d"',
+  '{key} should be a file extension such as md or markdown': '{key} 应为文件扩展名，如 md 或 markdown',
   '{a} is ignored: {b} is used': '{a} 被忽略：正在使用 {b}',
   'posemark.yml must be a list of "key: value" lines': 'posemark.yml 必须由一行行的 "键: 值" 组成',
 };

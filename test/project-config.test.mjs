@@ -142,6 +142,38 @@ test('personal and image upload settings are refused', () => {
   assert.match(msg.whatever, /not a Posemark setting/);
 });
 
+test('names of built-in object properties are unknown keys, not a crash', () => {
+  const { values, warnings } = parse('constructor: x\ntoString: y\n__proto__: z\nhasOwnProperty: 1\npdf-paper: A5\n');
+  assert.deepEqual(values, { pdfPaperSize: 'A5' });
+  assert.equal(warnings.length, 4);
+  for (const w of warnings) assert.match(w.message, /not a Posemark setting/);
+});
+
+test('values that reach HTML, CSS or file names must have a plain shape', () => {
+  const evil = '"><script src="x.js"></script><link href="';
+  const { values, warnings } = parse(
+    [
+      `wechat-theme: '${evil}'`,
+      `export-theme: '${evil}'`,
+      `wechat-accent: 'red;background:url(x)'`,
+      'default-extension: ../../evil',
+    ].join('\n'),
+  );
+  assert.deepEqual(values, {});
+  const msg = Object.fromEntries(warnings.map((w) => [w.key, w.message]));
+  assert.match(msg['wechat-theme'], /should be a theme name/);
+  assert.match(msg['export-theme'], /should be a theme name/);
+  assert.match(msg['wechat-accent'], /should be a colour/);
+  assert.match(msg['default-extension'], /should be a file extension/);
+
+  const ok = parse('wechat-theme: " night "\nexport-theme: my_theme-2\nwechat-accent: "#d4380d"\ndefault-extension: .markdown\n');
+  assert.deepEqual(ok.warnings, []);
+  assert.deepEqual(ok.values, { wechatTheme: 'night', exportTheme: 'my_theme-2', wechatAccent: '#d4380d', defaultExtension: '.markdown' });
+  for (const accent of ['teal', '#abc', 'rgb(1, 2, 3)', 'hsla(10, 50%, 50%, .5)']) {
+    assert.equal(parse(`wechat-accent: "${accent}"`).values.wechatAccent, accent);
+  }
+});
+
 test('every project key is a real setting of the matching type', () => {
   const types = { bool: 'boolean', num: 'number', str: 'string' };
   for (const [key, spec] of Object.entries(PROJECT_KEYS)) {

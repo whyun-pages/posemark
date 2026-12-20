@@ -35,12 +35,14 @@ export const WECHAT_DEFAULTS = {
 export async function themeTokens(themeId) {
   const themes = await window.ink.themes();
   const current = document.body.dataset.theme || 'default';
-  let id = themeId && themeId !== 'current' ? themeId : current;
-  if (themes.find((t) => t.id === id)?.dark) id = 'default';
+  // only ids from the theme list reach the srcdoc below: the setting may come from a posemark.yml
+  let theme = themeId && themeId !== 'current' ? themes.find((t) => t.id === themeId) : null;
+  if (!theme) theme = themes.find((t) => t.id === current);
+  const id = !theme || theme.dark ? 'default' : theme.id;
   if (id === current) return readTokens(getComputedStyle(document.body));
   const frame = document.createElement('iframe');
   frame.style.cssText = 'position:fixed;left:-9999px;width:10px;height:10px;border:0';
-  frame.srcdoc = `<!doctype html><link rel="stylesheet" href="styles/themes/${id}.css"><body></body>`;
+  frame.srcdoc = `<!doctype html><link rel="stylesheet" href="styles/themes/${encodeURIComponent(id)}.css"><body></body>`;
   const loaded = new Promise((r) => frame.addEventListener('load', r, { once: true }));
   document.body.appendChild(frame);
   try {

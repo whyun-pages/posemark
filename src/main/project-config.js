@@ -17,7 +17,7 @@ const FILE_NAMES = ['posemark.yml', 'posemark.yaml'];
 const SECURITY_KEYS = new Set(['imageUploader', 'imagePicgoPath', 'imagePiclistUrl', 'imageUploadCommand']);
 
 // every spelling of a user-config key that posemark.yml may not set → that key
-const GLOBAL_ONLY = {};
+const GLOBAL_ONLY = Object.create(null); // null prototype, like KEY_ALIASES
 for (const key of Object.keys(DEFAULTS)) {
   if (PROJECT_KEYS[key]) continue;
   GLOBAL_ONLY[kebab(key)] = key;
@@ -107,7 +107,7 @@ function coerce(value, spec) {
     const hit = spec.values.find((v) => v.toLowerCase() === s.trim().toLowerCase());
     return hit;
   }
-  if (spec.check && !spec.check(s.trim())) return undefined;
+  if (spec.check) return spec.check(s.trim()) ? s.trim() : undefined;
   return s;
 }
 
