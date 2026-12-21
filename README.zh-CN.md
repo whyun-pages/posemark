@@ -284,6 +284,7 @@ Windows 10 1809 或更高版本；原生扩展必须与目标架构一致。
   有被忽略的行时显示为琥珀色，YAML 无法解析时显示为红色（此时整个文件都不生效）；偏好设置里会标出被它覆盖的项
 - 复制为 HTML、复制为 Markdown
 - **复制到微信公众号**（`Ctrl+Alt+C`，编辑器右键菜单中也有）——见下文
+- **复制为 UBB** / `文件 › 导出 › UBB（BBCode）`——见下文
 
 ### 复制到微信公众号
 
@@ -312,6 +313,24 @@ Windows 10 1809 或更高版本；原生扩展必须与目标架构一致。
 `overflow-x: auto`，应用内的编辑器支持它，但手机端预览的滚动效果可能不太理想。凡是需要远程托管的功能
 （图片上传、图床）都不会尝试。
 
+### 复制为 UBB（BBCode）
+
+用于论坛：`文件 › 导出 › 复制为 UBB` 把文档转成 BBCode 放到剪贴板，粘贴到论坛编辑器的纯文本 / 代码模式；
+`文件 › 导出 › UBB（BBCode）` 把同样的文本存成 `.txt`（也支持“使用上次设置导出”和 `posemark export -f ubb`）。
+
+- 标题转成加大 `[size]` 的粗体，列表转成 `[list]` / `[list=1]`（支持嵌套，任务项显示为 ☐ / ☑），引用和
+  GitHub 提示块转成 `[quote]`，代码块转成 `[code]` 且内容原样保留，链接转成 `[url]`，脚注写成 `[1]` 并在文末
+  列出；页内链接（目录、脚注标记）只保留文字。公式按 TeX 原文输出（`$…$`，块级公式放进 `[code]`），mermaid
+  图表输出源码。正文里形如标签的文字（`[b]`）会插入零宽空格，论坛会照原样显示。
+- **论坛类型**（偏好设置 › 导出 › UBB）：*Discuz!*（默认，支持 `[table]`、`[hr]`、高亮，行内代码用
+  `[font=Consolas]`）或 *通用 BBCode*，适用于 phpBB 等（`[size]` 用百分比，表格改成 `[code]` 里对齐的文本）。
+- **图片 URL 前缀**：论坛读不到本地文件。设置了前缀（如 `https://example.com/images/`）后，项目根目录
+  （`posemark.yml` 所在的文件夹，没有项目时为文档所在文件夹）下的本地图片会换成“前缀 + 相对路径”——
+  把文件夹原样上传，链接就能用。不在这个文件夹下的图片，以及没设前缀时的所有本地图片，保留本地路径，
+  状态栏会提示有几张需要手动上传。
+- 项目和文档级设置：在 `posemark.yml` 或 front matter 里写 `ubb-dialect: bbcode`、
+  `ubb-image-base: https://…`、`ubb-code-lang: true`（命令行用 `--set ubb-dialect=bbcode`）。
+
 **界面语言**：English 或简体中文（偏好设置 › 通用 › 语言，或跟随系统）。菜单、对话框、偏好设置、
 提示消息和编辑器提示都已翻译；切换后立即生效。英文原文就是翻译的键（`src/main/locales/zh-CN.js`），
 带值的消息用 `{name}` 占位。
@@ -335,7 +354,7 @@ Windows 10 1809 或更高版本；原生扩展必须与目标架构一致。
 posemark notes/                 # 文件夹在侧边栏打开，文件在编辑器中打开
 posemark -n todo.md             # 总是新开窗口
 posemark --wait draft.md        # 窗口关闭后才返回（git：core.editor="posemark --wait"）
-posemark export a.md b.md -f pdf -o out/      # html | html-plain | pdf | png | wechat
+posemark export a.md b.md -f pdf -o out/      # html | html-plain | pdf | png | wechat | ubb
 posemark export a.md --theme night --paper Letter --landscape --margin "18 14" --set html-outline=true
 posemark --help
 ```

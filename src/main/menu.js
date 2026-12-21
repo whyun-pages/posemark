@@ -4,7 +4,7 @@ const path = require('path');
 const { translateMenu } = require('./i18n');
 
 const isMac = process.platform === 'darwin';
-const EXPORT_LABELS = { html: 'HTML', 'html-plain': 'HTML without styles', pdf: 'PDF', png: 'PNG' };
+const EXPORT_LABELS = { html: 'HTML', 'html-plain': 'HTML without styles', pdf: 'PDF', png: 'PNG', ubb: 'UBB' };
 
 function buildMenu(opts) {
   const {
@@ -79,12 +79,14 @@ function buildMenu(opts) {
             item('HTML (without styles)', 'export:htmlPlain'),
             item('PDF', 'export:pdf'),
             item('Image (PNG)', 'export:png'),
+            item('UBB (BBCode)', 'export:ubb'),
             item('Website…', 'export:website'),
             { type: 'separator' },
             item(lastExport ? `Export with Previous (${EXPORT_LABELS[lastExport.format] || lastExport.format})` : 'Export with Previous', 'export:previous', 'CmdOrCtrl+Alt+E', { enabled: !!lastExport }),
             { type: 'separator' },
             item('Copy as HTML Code', 'export:copyHtml'),
             item('Copy for WeChat', 'export:copyWeChat', 'CmdOrCtrl+Alt+C'),
+            item('Copy as UBB', 'export:copyUbb'),
             item('Export Settings…', 'export:settings'),
             { type: 'separator' },
             item('Print…', 'export:print', 'CmdOrCtrl+Alt+P'),

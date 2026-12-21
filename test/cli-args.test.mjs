@@ -71,6 +71,14 @@ test('export: inputs, format, output and overrides', () => {
   });
 });
 
+test('export: UBB with the forum style set on the command line', () => {
+  const r = parse(['export', 'a.md', '-f', 'ubb', '--set', 'ubb-dialect=bbcode']);
+  assert.equal(r.error, null);
+  assert.equal(r.format, 'ubb');
+  assert.deepEqual(r.overrides, { 'ubb-dialect': 'bbcode' });
+  assert.match(helpText(), /\bubb\b/);
+});
+
 test('export errors', () => {
   assert.match(parse(['export']).error, /at least one file/);
   assert.match(parse(['export', 'gone.md']).error, /no such file: gone.md/);

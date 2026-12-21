@@ -42,6 +42,7 @@ import { syntaxReady } from './syntax.js';
 import { tr, watchDom, setLanguage, currentLanguage, LANGUAGES } from './i18n.js';
 import { resolveExportSettings, exportVars, expandVars, pdfOptions, pdfCss, pdfInfo, outlineHtml, OUTLINE_CSS, PAPER_SIZES } from './export-settings.js';
 import { buildWeChatFragment } from './wechat.js';
+import { buildUbb, ubbOptionsFrom } from './ubb.js';
 import { renderWeChatPanel, wechatStyleFrom } from './wechat-prefs.js';
 import { basename, dirOf, resolveFile, imageMarkdownPath, imageFolderFor, parseImageTag, isAbsolutePath, joinDir, fileKey, bumpImageVersion, displaySrc, displayFile } from './paths.js';
 import { buildOutlineTree, currentHeadingIndex, outlineMatches, outlineKeys } from './outline.js';
@@ -2376,6 +2377,25 @@ const PREF_SECTIONS = [
         title: 'Image',
         fields: [{ key: 'exportImageWidth', label: 'Image width (px)', type: 'number', min: 320, max: 2400, hint: 'Export › Image (PNG) renders the whole document at this width' }],
       },
+      {
+        title: 'UBB (BBCode)',
+        fields: [
+          {
+            key: 'ubbDialect',
+            label: 'Forum style',
+            type: 'select',
+            hint: 'Discuz! has tables, [hr], highlight and fonts; generic BBCode (phpBB…) gets text tables and plain fallbacks',
+            options: [['discuz', 'Discuz!'], ['bbcode', 'Generic BBCode (phpBB)']],
+          },
+          {
+            key: 'ubbImageBase',
+            label: 'Image URL prefix',
+            type: 'text',
+            hint: 'Local pictures below the project root (or the document folder) become this address plus their relative path, e.g. https://example.com/images/. Empty: they stay local paths to upload by hand',
+          },
+          { key: 'ubbCodeLang', label: 'Show code block language above the code', type: 'bool' },
+        ],
+      },
     ],
   },
   {
@@ -2929,12 +2949,18 @@ async function buildExportHtml() {
   return (await buildExport('html')).html;
 }
 
-const EXPORT_NAMES = { html: 'HTML', 'html-plain': 'HTML', pdf: 'PDF', png: 'PNG' };
+const EXPORT_NAMES = { html: 'HTML', 'html-plain': 'HTML', pdf: 'PDF', png: 'PNG', ubb: 'UBB' };
 
 async function exportAs(format, previous = false) {
   if (!S.view) return;
   flashMessage(`Exporting ${EXPORT_NAMES[format] || format}…`);
   try {
+    if (format === 'ubb') {
+      const { text, stats, settings } = await buildUbbText();
+      const saved = await window.ink.exportDocument({ format, text, docPath: S.path, exportFolder: settings.exportFolder || '', previous });
+      if (saved) flashMessage(`Exported to ${saved}${ubbNotes(stats)}`);
+      return;
+    }
     const { html, settings, meta, vars } = await buildExport(format);
     // the save dialog's folder: posemark.yml's export-folder (already absolute) or the preference
     const payload = { format, html, docPath: S.path, exportFolder: settings.exportFolder || '', previous };
@@ -2978,6 +3004,41 @@ async function copyForWeChat(dry = false) {
   if (stats.links) bits.push(`${stats.links} link${stats.links > 1 ? 's' : ''} in references`);
   if (!dry) flashMessage(`Copied for WeChat${bits.length ? ' · ' + bits.join(' · ') : ''}`);
   return { html, text, stats };
+}
+
+// The document as forum UBB / BBCode. Settings as for the other exports: the config (with the
+// project's posemark.yml), then the front matter (ubb-dialect, ubb-image-base, ubb-code-lang), then
+// `overrides` from the command line. Picture paths are taken relative to the project root, else the
+// document's folder, when an image URL prefix is set.
+async function buildUbbText(overrides = null) {
+  await refreshProject(true); // as in buildExport
+  const src = S.view.state.doc.toString();
+  const meta = { ...splitFrontMatter(src).meta, ...(overrides || {}) };
+  const settings = resolveExportSettings(S.config, meta);
+  const baseDir = S.project.root || dirOf(S.path) || '';
+  const { text, stats } = buildUbb(src, { docPath: S.path, baseDir, options: ubbOptionsFrom(settings) });
+  return { text, stats, settings };
+}
+
+const plural = (n, one, many) => (n === 1 ? one : many).replace('{n}', n);
+
+function ubbNotes(stats) {
+  const bits = [];
+  if (stats.mapped) bits.push(plural(stats.mapped, `{n} image under the URL prefix`, `{n} images under the URL prefix`));
+  if (stats.local) bits.push(plural(stats.local, `{n} local image to upload by hand`, `{n} local images to upload by hand`));
+  if (stats.skipped) bits.push(plural(stats.skipped, `{n} embedded image left out`, `{n} embedded images left out`));
+  return bits.length ? ' · ' + bits.join(' · ') : '';
+}
+
+// Copy as UBB: plain text, pasted into the forum editor's source / plain-text mode.
+async function copyUbb(dry = false) {
+  if (!S.view) return null;
+  const { text, stats } = await buildUbbText();
+  if (!dry) {
+    await window.ink.clipboardWrite(text);
+    flashMessage(`Copied as UBB${ubbNotes(stats)}`);
+  }
+  return { text, stats };
 }
 
 // Electron 45 dropped clipboard.write({html}) — the async web clipboard API is the
@@ -3217,6 +3278,8 @@ const commands = {
   'export:print': () => exportAs('pdf'),
   'export:copyHtml': () => copyHtml(),
   'export:copyWeChat': () => copyForWeChat(),
+  'export:ubb': () => exportAs('ubb'),
+  'export:copyUbb': () => copyUbb(),
   'export:settings': () => openPrefs('export'),
   'export:wechatSettings': () => openPrefs('wechat'),
   'help:about': async () =>
@@ -4394,6 +4457,8 @@ async function boot() {
       return { html, pdf: pdfOptions(settings, vars), info: pdfInfo(meta, vars.title), width: Number(settings.exportImageWidth) || 860 };
     },
     copyWeChat: (dry = true) => copyForWeChat(dry),
+    // `posemark export -f ubb` and --export-test: the text Copy as UBB would put on the clipboard
+    exportUbb: (overrides = null) => buildUbbText(overrides).then(({ text, stats }) => ({ text, stats })),
     // `posemark export`: --no-project, and the project state of the file just opened
     useProject: (on) => {
       projectEnabled = !!on;

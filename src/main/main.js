@@ -269,6 +269,7 @@ function installVerificationModes(win, entry) {
         const full = await win.webContents.executeJavaScript("window.__ink.exportPayload('png')");
         await htmlToPng(full.html, path.join(dir, 'export-full.png'), full.width);
         fs.writeFileSync(path.join(dir, 'export-plain.html'), (await win.webContents.executeJavaScript("window.__ink.exportPayload('html-plain')")).html);
+        fs.writeFileSync(path.join(dir, 'export.ubb.txt'), (await win.webContents.executeJavaScript('window.__ink.exportUbb()')).text);
         const preview = new BrowserWindow({ width: 1000, height: 1500, show: false });
         await preview.loadFile(path.join(dir, 'export.html'));
         await new Promise((r) => setTimeout(r, 900));
@@ -1167,6 +1168,7 @@ const EXPORT_FORMATS = {
   'html-plain': { name: 'HTML', ext: 'html' },
   pdf: { name: 'PDF', ext: 'pdf' },
   png: { name: 'PNG Image', ext: 'png' },
+  ubb: { name: 'UBB (BBCode)', ext: 'txt' },
 };
 
 // Where the save dialog starts: the export folder preference, else next to the document. The
@@ -1177,7 +1179,7 @@ function exportDefaultPath(docPath, ext, folder = cfg('exportFolder')) {
   return path.join(dir, name);
 }
 
-// payload: { format, html, docPath, exportFolder, pdf, info, width, previous }
+// payload: { format, html, text, docPath, exportFolder, pdf, info, width, previous } (`text` for UBB)
 // `previous` skips the dialog and writes into the folder of the last export.
 async function exportDocument(win, payload) {
   const format = EXPORT_FORMATS[payload.format];
@@ -1198,6 +1200,7 @@ async function exportDocument(win, payload) {
   }
   if (payload.format === 'pdf') await htmlToPdf(payload.html, target, payload.pdf, payload.info);
   else if (payload.format === 'png') await htmlToPng(payload.html, target, payload.width);
+  else if (payload.format === 'ubb') await fsp.writeFile(target, String(payload.text ?? ''), 'utf8');
   else await fsp.writeFile(target, payload.html, 'utf8');
   patch({ lastExport: { format: payload.format, dir: path.dirname(target) } });
   updateMenu();
@@ -1373,7 +1376,7 @@ async function runCliExport(cli) {
     await new Promise((r) => setTimeout(r, 100));
   }
   if (cli.noProject) await js('window.__ink.useProject(false)');
-  const ext = { html: 'html', 'html-plain': 'html', pdf: 'pdf', png: 'png', wechat: 'html' }[cli.format];
+  const ext = { html: 'html', 'html-plain': 'html', pdf: 'pdf', png: 'png', wechat: 'html', ubb: 'txt' }[cli.format];
   const many = cli.inputs.length > 1;
   const outIsDir = !!cli.out && (many || /[\\/]$/.test(cli.out) || (fs.existsSync(cli.out) && fs.statSync(cli.out).isDirectory()));
   if (outIsDir) fs.mkdirSync(cli.out, { recursive: true });
@@ -1394,6 +1397,9 @@ async function runCliExport(cli) {
       if (cli.format === 'wechat') {
         const { html } = await js('window.__ink.copyWeChat(true)');
         await fsp.writeFile(target, html, 'utf8');
+      } else if (cli.format === 'ubb') {
+        const { text } = await js(`window.__ink.exportUbb(${JSON.stringify(cli.overrides)})`);
+        await fsp.writeFile(target, text, 'utf8');
       } else {
         const payload = await js(`window.__ink.exportPayload(${JSON.stringify(cli.format)}, ${JSON.stringify(cli.overrides)})`);
         if (cli.format === 'pdf') await htmlToPdf(payload.html, target, payload.pdf, payload.info);

@@ -3,7 +3,7 @@
 // same executable; see README › Command line):
 //
 //   posemark [options] [path…]              open files / folders (reuses the running instance)
-//   posemark export [options] <file.md>…    write HTML / PDF / PNG next to the files, no window
+//   posemark export [options] <file.md>…    write HTML / PDF / PNG / UBB next to the files, no window
 //   posemark --help | --version
 //
 // Flags Posemark does not know (`--user-data-dir=…`, `--inspect`, the verification modes) are
@@ -12,7 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const FORMATS = ['html', 'html-plain', 'pdf', 'png', 'wechat'];
+const FORMATS = ['html', 'html-plain', 'pdf', 'png', 'wechat', 'ubb'];
 
 // CLI option → front matter key (the same overrides a document can carry)
 const SETTINGS = {
