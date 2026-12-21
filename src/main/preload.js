@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('ink', {
   watchDoc: (dir) => ipcRenderer.invoke('doc:watch', dir),
   loadProject: (payload) => ipcRenderer.invoke('project:load', payload),
   openProjectConfig: (payload) => ipcRenderer.invoke('project:open', payload),
+  checkProjectConfig: (text) => ipcRenderer.invoke('project:check', text),
   searchFolder: (payload) => ipcRenderer.invoke('search:folder', payload),
   replacePreviewFolder: (payload) => ipcRenderer.invoke('search:replacePreview', payload),
   replaceInFolder: (payload) => ipcRenderer.invoke('search:replace', payload),

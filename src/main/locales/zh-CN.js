@@ -635,6 +635,8 @@ module.exports = {
   '1 project setting applies': '1 项项目设置生效',
   '{n} project settings apply': '{n} 项项目设置生效',
   'posemark.yml line {n}': 'posemark.yml 第 {n} 行',
+  'No outline for posemark.yml': 'posemark.yml 没有大纲',
+  'Not available while editing posemark.yml': '编辑 posemark.yml 时不可用',
   'Line {line}, column {col}': '第 {line} 行，第 {col} 列',
   'Click to open': '点击打开',
   'Open a folder or a document first': '请先打开一个文件夹或文档',

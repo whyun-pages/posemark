@@ -1,5 +1,5 @@
 // CodeMirror 6 editor setup, Typora-ish commands and editor-level state.
-import { EditorState, Compartment, EditorSelection, Prec, ChangeSet } from '@codemirror/state';
+import { EditorState, Compartment, EditorSelection, Prec, ChangeSet, StateEffect, StateField } from '@codemirror/state';
 import {
   EditorView,
   ViewPlugin,
@@ -9,6 +9,7 @@ import {
   dropCursor,
   highlightActiveLineGutter,
   placeholder,
+  lineNumbers,
 } from '@codemirror/view';
 import { RangeSetBuilder } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
@@ -16,6 +17,7 @@ import { markdown, markdownLanguage, insertNewlineContinueMarkupCommand, deleteM
 import { javascript } from '@codemirror/lang-javascript';
 import { python } from '@codemirror/lang-python';
 import { json } from '@codemirror/lang-json';
+import { yaml } from '@codemirror/lang-yaml';
 import { syntaxHighlighting, HighlightStyle, LanguageDescription, syntaxTree } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { fitDelimiters, isDelimiterMarker } from './emphasis.js';
@@ -150,6 +152,48 @@ const tabSize = new Compartment();
 const spellcheckAttr = new Compartment();
 // Live preview can be swapped out at runtime to get "source code mode".
 export const sourceMode = new Compartment();
+// What kind of file is open: a Markdown document, or a posemark.yml edited as plain YAML. The
+// language and the Markdown-only typing helpers (auto pairs, smart quotes, emoji, table keys)
+// sit in compartments and are swapped together with the kind (setDocKind).
+const docLanguage = new Compartment();
+const docKeys = new Compartment();
+const docTyping = new Compartment();
+let docKind = 'markdown';
+
+// ---------------------------------------------------------------------------
+// line diagnostics (posemark.yml): a tinted line with the message as its tooltip
+// ---------------------------------------------------------------------------
+const setDiagnosticsEffect = StateEffect.define();
+const diagnosticsField = StateField.define({
+  create: () => Decoration.none,
+  update(deco, tr) {
+    deco = deco.map(tr.changes);
+    for (const e of tr.effects) if (e.is(setDiagnosticsEffect)) deco = e.value;
+    return deco;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+// [{ line, severity: 'error' | 'warning', message }] → one decoration per line (an error wins)
+export function setDiagnostics(view, list = []) {
+  const byLine = new Map();
+  for (const d of list) {
+    if (!d.line || d.line > view.state.doc.lines) continue;
+    const prev = byLine.get(d.line);
+    if (!prev) byLine.set(d.line, { severity: d.severity, messages: [d.message] });
+    else {
+      prev.messages.push(d.message);
+      if (d.severity === 'error') prev.severity = 'error';
+    }
+  }
+  const builder = new RangeSetBuilder();
+  for (const n of [...byLine.keys()].sort((a, b) => a - b)) {
+    const { severity, messages } = byLine.get(n);
+    const line = view.state.doc.line(n);
+    builder.add(line.from, line.from, Decoration.line({ class: `cm-diag cm-diag-${severity}`, attributes: { title: messages.join('\n') } }));
+  }
+  view.dispatch({ effects: setDiagnosticsEffect.of(builder.finish()) });
+}
 
 // ---------------------------------------------------------------------------
 // smart typography: -- -> em dash, ... -> ellipsis, straight quotes -> curly
@@ -584,6 +628,16 @@ const lineSelectionTrim = [
   }),
 ];
 
+const markdownLanguageParts = () => [markdown({ base: markdownLanguage, addKeymap: false, codeLanguages: CODE_LANGS }), markdownKeys];
+const markdownTypingParts = () => [
+  autocompletion({ override: [emojiCompletion(inCodeAt)], icons: false, activateOnTyping: true, maxRenderedOptions: 40 }),
+  autoPair,
+  smartTypography,
+];
+// posemark.yml: YAML highlighting with line numbers (warnings name lines), monospace like source
+// mode, and none of the Markdown helpers: curly quotes or auto pairs would break the YAML.
+const yamlParts = [yaml(), lineNumbers(), EditorView.editorAttributes.of({ class: 'cm-source cm-yaml' })];
+
 export function createEditor({ parent, doc = '', onChange, onCursor, onScroll }) {
   const state = EditorState.create({
     doc,
@@ -595,20 +649,18 @@ export function createEditor({ parent, doc = '', onChange, onCursor, onScroll })
       dropCursor(),
       EditorView.lineWrapping,
       placeholder('Start writing… Markdown syntax is rendered as you type.'),
-      markdown({ base: markdownLanguage, addKeymap: false, codeLanguages: CODE_LANGS }),
-      markdownKeys,
+      docLanguage.of(markdownLanguageParts()),
       syntaxHighlighting(mdHighlight),
       search({ top: true }),
-      autoPairKeymap,
+      docKeys.of(autoPairKeymap),
       keymap.of([...searchKeymap, ...historyKeymap, ...defaultKeymap, indentWithTab]),
-      autocompletion({ override: [emojiCompletion(inCodeAt)], icons: false, activateOnTyping: true, maxRenderedOptions: 40 }),
-      autoPair,
-      smartTypography,
+      docTyping.of(markdownTypingParts()),
       tabSize.of(EditorState.tabSize.of(4)),
       spellcheckAttr.of(EditorView.contentAttributes.of({ spellcheck: 'true' })),
       sourceMode.of(livePreview),
       focusMode,
       tableJumps,
+      diagnosticsField,
       EditorView.updateListener.of((u) => {
         if (u.docChanged) onChange?.(u);
         if (u.selectionSet || u.docChanged) onCursor?.(u.state);
@@ -897,7 +949,24 @@ export function clearStyle(view) {
 export const markCompartment = tabSize;
 
 export function setSourceMode(view, on) {
+  if (docKind !== 'markdown') return; // a posemark.yml has no live preview to switch
   view.dispatch({ effects: sourceMode.reconfigure(on ? sourceHighlighting : livePreview) });
+}
+
+// 'markdown' | 'yaml': swap the language, the typing helpers and the preview together.
+export function setDocKind(view, kind, { sourceOn = false } = {}) {
+  if (kind === docKind) return;
+  docKind = kind;
+  const md = kind === 'markdown';
+  view.dispatch({
+    effects: [
+      docLanguage.reconfigure(md ? markdownLanguageParts() : yamlParts),
+      docKeys.reconfigure(md ? autoPairKeymap : []),
+      docTyping.reconfigure(md ? markdownTypingParts() : []),
+      sourceMode.reconfigure(md ? (sourceOn ? sourceHighlighting : livePreview) : []),
+      setDiagnosticsEffect.of(Decoration.none),
+    ],
+  });
 }
 
 export function setSpellcheck(view, on) {

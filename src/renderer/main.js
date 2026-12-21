@@ -22,6 +22,8 @@ import {
   clearStyle,
   toggleWrap,
   setSourceMode,
+  setDocKind,
+  setDiagnostics,
   enableFocusMode,
   setSpellcheck,
   scrollCaretToCenter,
@@ -67,6 +69,8 @@ const S = {
   dirty: false,
   folder: null,
   sourceMode: false,
+  // 'markdown', or 'yaml' while a posemark.yml is open (syncDocKind)
+  kind: 'markdown',
   focusMode: false,
   typewriterMode: false,
   zoom: 1,
@@ -126,6 +130,7 @@ async function renderTheme(forceId) {
 // document lifecycle
 // ---------------------------------------------------------------------------
 function updateTitle() {
+  syncDocKind();
   const docName = S.path ? basename(S.path) : 'Untitled';
   // the image view names its picture; the window still stands for the document
   const name = S.image ? basename(S.image.path) : docName;
@@ -147,6 +152,7 @@ function syncDocWatch() {
 }
 
 function markDirty() {
+  if (S.kind === 'yaml') scheduleProjectCheck(); // a reload from disk too
   if (S.loading) return;
   if (!S.dirty) {
     S.dirty = true;
@@ -163,6 +169,11 @@ function markDirty() {
 // `typora-copy-images-to` / `typora-root-url` in the front matter steer where images are
 // copied and how `/root-relative` sources resolve. Kept in sync as the document changes.
 function syncDocMeta() {
+  if (S.kind === 'yaml') {
+    S.docMeta = { copyTo: '', rootUrl: '' };
+    ctx.rootUrl = null;
+    return;
+  }
   const src = S.view.state.doc;
   const head = src.sliceString(0, Math.min(src.length, 4000));
   const meta = head.startsWith('---') || head.startsWith('\uFEFF---') ? splitFrontMatter(head).meta || {} : {};
@@ -321,6 +332,8 @@ async function save({ saveAs = false } = {}) {
   await clearDraft();
   updateTitle();
   refreshTree();
+  // the main process notices the change too; the status bar should not wait for it
+  if (S.kind === 'yaml') refreshProject(true);
   return true;
 }
 
@@ -550,7 +563,8 @@ function updateStatus() {
   $('#stat-words').textContent = `${words} ${words === 1 ? 'word' : 'words'}`;
   $('#stat-chars').textContent = `${chars} ${chars === 1 ? 'character' : 'characters'}`;
   const mode = [];
-  if (S.sourceMode) mode.push('Source');
+  if (S.kind === 'yaml') mode.push('YAML');
+  else if (S.sourceMode) mode.push('Source');
   if (S.focusMode) mode.push('Focus');
   if (S.typewriterMode) mode.push('Typewriter');
   if (S.config.wideMode) mode.push('Wide Screen');
@@ -641,6 +655,13 @@ function renderMatch(el, text, query) {
 }
 
 function renderOutline() {
+  if (S.kind === 'yaml') {
+    S.outline = [];
+    S.outlineKeys = [];
+    S.currentHeading = -1;
+    $('#outline').innerHTML = '<div class="empty-hint">No outline for posemark.yml</div>';
+    return;
+  }
   const { headings } = scanBlocks(S.view.state.doc);
   S.outline = headings;
   S.outlineKeys = outlineKeys(headings);
@@ -2723,10 +2744,54 @@ async function openProjectSettings() {
     flashMessage('Open a folder or a document first');
     return;
   }
+  const created = !S.project.file;
   const file = await window.ink.openProjectConfig({ file: S.project.file, dir });
-  if (file && !S.project.file) flashMessage(`Created project settings ${file}`);
+  if (!file) return;
+  // edited right here, as YAML (syncDocKind); saving it applies it
+  if (samePath(file, S.path)) S.view.focus();
+  else await openPath(file);
+  if (created) flashMessage(`Created project settings ${file}`);
   await refreshProject(true);
 }
+
+// ---------------------------------------------------------------------------
+// posemark.yml in the editor: plain YAML with line numbers, its problems marked on their lines
+// ---------------------------------------------------------------------------
+const PROJECT_FILE = /(^|[\\/])posemark\.ya?ml$/i;
+const YAML_BLOCKED = /^(para|fmt|image):|^export:(?!settings$|wechatSettings$|website$)|^view:(sourceMode|focusMode|reloadImages)$/;
+let kindPath = null;
+
+// Runs with every title update, i.e. whenever the open file changes.
+function syncDocKind() {
+  const kind = S.path && PROJECT_FILE.test(S.path) ? 'yaml' : 'markdown';
+  const pathChanged = !samePath(kindPath, S.path);
+  kindPath = S.path;
+  if (kind !== S.kind) {
+    S.kind = kind;
+    setDocKind(S.view, kind, { sourceOn: S.sourceMode });
+    setSpellcheck(S.view, S.config.spellcheck !== false && kind !== 'yaml');
+    document.body.classList.toggle('doc-yaml', kind === 'yaml');
+  }
+  if (kind === 'yaml' && pathChanged) checkProjectText();
+}
+
+// The text as it is now, saved or not, checked by the rules used to load it.
+async function checkProjectText() {
+  if (S.kind !== 'yaml') return;
+  const text = S.view.state.doc.toString();
+  let res;
+  try {
+    res = await window.ink.checkProjectConfig(text);
+  } catch {
+    return;
+  }
+  if (S.kind !== 'yaml' || S.view.state.doc.toString() !== text) return; // typed on meanwhile
+  const list = [];
+  if (res.error) list.push({ line: res.error.line || 1, severity: 'error', message: tr(`posemark.yml is not used: ${tr(res.error.message)}`) });
+  for (const w of res.warnings) list.push({ line: w.line, severity: 'warning', message: tr(w.message) });
+  setDiagnostics(S.view, list);
+}
+const scheduleProjectCheck = debounce(checkProjectText, 300);
 
 const PREVIEW_KEYS = ['emoji', 'githubAlerts', 'strictMode', 'inlineMath', 'lineNumbersInCode', 'codeWrap', 'mathNumbering', 'mathPhysics', 'mermaidTheme', 'mermaidSequenceNumbers', 'mermaidFlowchartCurve'];
 const MERMAID_KEYS = ['mermaidTheme', 'mermaidSequenceNumbers', 'mermaidFlowchartCurve'];
@@ -2789,7 +2854,7 @@ function applyRuntimeConfig() {
   document.body.classList.toggle('wide-mode', !!S.config.wideMode);
   $('#statusbar').hidden = !S.config.showStatusBar;
   document.body.classList.toggle('hide-sidebar', !S.config.showSidebar);
-  if (S.view) setSpellcheck(S.view, S.config.spellcheck !== false);
+  if (S.view) setSpellcheck(S.view, S.config.spellcheck !== false && S.kind !== 'yaml');
   S.view?.requestMeasure();
 }
 
@@ -3941,6 +4006,7 @@ function wirePaste() {
   host.addEventListener(
     'paste',
     async (e) => {
+      if (S.kind === 'yaml') return; // plain text: no image assets, no HTML turned into Markdown
       const data = e.clipboardData;
       const items = [...((data && data.items) || [])];
       const hasImage = items.some((it) => it.kind === 'file' && /^image\//i.test(it.type));
@@ -4120,6 +4186,7 @@ function wireImageDrop() {
   });
   host.addEventListener('drop', async (e) => {
     if (!hasFiles(e)) return;
+    if (S.kind === 'yaml') return; // no images in posemark.yml; the window handler opens documents
     e.preventDefault();
     e.stopPropagation();
     dropHint.hidden = true;
@@ -4139,6 +4206,24 @@ function wireImageDrop() {
 }
 
 // ---------------------------------------------------------------------------
+// Menu items, shortcuts and toolbar buttons all come through here.
+function runCommand(id, payload) {
+  // the document is hidden under a picture: do not edit what cannot be seen
+  if (S.image && IMAGE_VIEW_BLOCKED.test(id)) return;
+  // posemark.yml is not a Markdown document: no formatting, export or preview modes
+  if (S.kind === 'yaml' && YAML_BLOCKED.test(id)) {
+    flashMessage('Not available while editing posemark.yml');
+    return;
+  }
+  const fn = commands[id];
+  if (!fn) return;
+  try {
+    return fn(payload);
+  } catch (err) {
+    console.error('command failed', id, err);
+  }
+}
+
 async function boot() {
   S.globalConfig = await window.ink.getConfig();
   recomputeConfig();
@@ -4206,7 +4291,7 @@ async function boot() {
     window.ink.showAppMenu(r.left, r.bottom);
   });
   $('#btn-sidebar').addEventListener('click', () => commands['view:sidebar']());
-  $('#btn-mode').addEventListener('click', () => commands['view:sourceMode']());
+  $('#btn-mode').addEventListener('click', () => runCommand('view:sourceMode'));
   $('#btn-open-folder').addEventListener('click', () => commands['file:openFolder']());
   $('#btn-files-view').addEventListener('click', () => setFilesView(S.filesView === 'list' ? 'tree' : 'list', { persist: true }));
   $('#stat-words').addEventListener('click', (e) => {
@@ -4254,18 +4339,7 @@ async function boot() {
   });
   initResizer();
 
-  window.ink.onCommand((id, payload) => {
-    // the document is hidden under a picture: do not edit what cannot be seen
-    if (S.image && IMAGE_VIEW_BLOCKED.test(id)) return;
-    const fn = commands[id];
-    if (fn) {
-      try {
-        fn(payload);
-      } catch (err) {
-        console.error('command failed', id, err);
-      }
-    }
-  });
+  window.ink.onCommand(runCommand);
 
   window.ink.onConfig((cfg) => {
     S.globalConfig = cfg;
@@ -4280,7 +4354,7 @@ async function boot() {
   window.addEventListener('drop', async (e) => {
     e.preventDefault();
     const file = e.dataTransfer?.files?.[0];
-    if (!file || !/\.(md|markdown|mmd|mdown|mkd|txt|text)$/i.test(file.name)) return;
+    if (!file || !(/\.(md|markdown|mmd|mdown|mkd|txt|text)$/i.test(file.name) || PROJECT_FILE.test(file.name))) return;
     const p = window.ink.pathForFile(file);
     if (p) openPath(p);
   });
@@ -4293,7 +4367,7 @@ async function boot() {
   window.__ink = {
     state: S,
     view: () => S.view,
-    run: (id, arg) => commands[id](arg),
+    run: (id, arg) => runCommand(id, arg),
     setTheme: (id) => applyTheme(id),
     tree: () => refreshTree(),
     setFolder: (d) => setFolder(d, { persist: false }),

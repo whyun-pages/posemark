@@ -715,6 +715,42 @@ const cases = [
       return { ok: opened && back, actual: JSON.stringify({ opened, back }), expected: 'opens with the diagram, Esc puts it back in the document' };
     },
   },
+  {
+    id: 'project-yaml',
+    area: 'project',
+    name: 'posemark.yml opens as YAML: line numbers, plain quotes, problems on their lines, no Markdown commands; a .md switches back',
+    doc: '‸',
+    run: async (t) => {
+      const yml = path.join(work, 'posemark.yml');
+      fs.writeFileSync(yml, 'pdf-paper: A9\nfont-size: 20\n');
+      await t.run('file:save'); // the scratch document, so switching files asks nothing
+      await js(`window.__ink.openPath(${JSON.stringify(yml)})`);
+      await sleep(400);
+      const opened = await js(`({
+        body: document.body.classList.contains('doc-yaml'),
+        yaml: !!document.querySelector('.cm-editor.cm-yaml .cm-lineNumbers'),
+        outline: document.querySelector('#outline').textContent.trim(),
+      })`);
+      await js(`(() => { const v = window.__ink.view(); v.dispatch({ selection: { anchor: v.state.doc.length } }); v.focus(); })()`);
+      await t.type('wechat-accent: "#d4380d"');
+      await t.run('fmt:bold'); // not for YAML: nothing happens
+      await sleep(600); // the check runs 300 ms after typing
+      const after = await js(`({
+        doc: window.__ink.view().state.doc.toString(),
+        marks: [...document.querySelectorAll('.cm-content .cm-diag')].map((l) => l.className.includes('warning') ? 'w' : 'e'),
+        tip: document.querySelector('.cm-content .cm-diag')?.title || '',
+      })`);
+      await t.run('file:save');
+      await js(`window.__ink.openPath(${JSON.stringify(docPath)})`);
+      await sleep(300);
+      const back = await js(`!document.body.classList.contains('doc-yaml') && !document.querySelector('.cm-lineNumbers') && !document.querySelector('.cm-diag')`);
+      const ok =
+        opened.body && opened.yaml && /posemark\.yml/.test(opened.outline) &&
+        after.doc === 'pdf-paper: A9\nfont-size: 20\nwechat-accent: "#d4380d"' &&
+        after.marks.join('') === 'ww' && /paper size|纸张/.test(after.tip) && back;
+      return { ok, actual: JSON.stringify({ opened, after, back }), expected: 'YAML mode, straight quotes, two warned lines (A9, font-size), Markdown again after' };
+    },
+  },
 ];
 
 // Bugs found by this suite and not fixed yet. id -> what goes wrong.
