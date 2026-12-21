@@ -169,6 +169,7 @@ function markDirty() {
 // `typora-copy-images-to` / `typora-root-url` in the front matter steer where images are
 // copied and how `/root-relative` sources resolve. Kept in sync as the document changes.
 function syncDocMeta() {
+  syncDocKind(); // a document just loaded is read as what it is, not as what was open before
   if (S.kind === 'yaml') {
     S.docMeta = { copyTo: '', rootUrl: '' };
     ctx.rootUrl = null;
@@ -565,7 +566,7 @@ function updateStatus() {
   const mode = [];
   if (S.kind === 'yaml') mode.push('YAML');
   else if (S.sourceMode) mode.push('Source');
-  if (S.focusMode) mode.push('Focus');
+  if (S.focusMode && S.kind !== 'yaml') mode.push('Focus');
   if (S.typewriterMode) mode.push('Typewriter');
   if (S.config.wideMode) mode.push('Wide Screen');
   $('#stat-mode').textContent = mode.join(' · ');
@@ -2771,6 +2772,8 @@ function syncDocKind() {
     setDocKind(S.view, kind, { sourceOn: S.sourceMode });
     setSpellcheck(S.view, S.config.spellcheck !== false && kind !== 'yaml');
     document.body.classList.toggle('doc-yaml', kind === 'yaml');
+    // focus mode stays chosen but is suspended while posemark.yml is open
+    if (S.focusMode) enableFocusMode(S.view, kind !== 'yaml');
   }
   if (kind === 'yaml' && pathChanged) checkProjectText();
 }
@@ -3325,6 +3328,7 @@ async function insertLocalImage(absPath, alt, pos) {
 // A dropped / chosen file: copied into the image folder (policy "copy" / "upload") or
 // referenced where it is ("keep"). Videos and audio become `<video>` / `<audio>` tags.
 async function insertImageFromPath(srcPath, pos) {
+  if (S.kind === 'yaml') return false; // never into posemark.yml, whichever way it was asked for
   const isMedia = MEDIA_EXT.test(srcPath);
   if (!isMedia && !IMAGE_EXT.test(srcPath)) return false;
   const policy = S.config.imageInsert || 'copy';
@@ -3534,7 +3538,7 @@ async function renderImageView() {
   const [st, siblings] = await Promise.all([window.ink.stat(file), imageSiblings(file)]);
   if (S.image !== view) return; // another picture was picked meanwhile
   showImageSiblings(view, siblings);
-  $('#iv-insert').disabled = !st;
+  $('#iv-insert').disabled = !st || S.kind === 'yaml';
   if (!st) {
     img.hidden = true;
     img.removeAttribute('src');
@@ -3598,7 +3602,7 @@ function stepImage(delta) {
 
 // `![…](…)` for the picture at the caret of the document underneath, by the insert policy.
 async function insertViewedImage() {
-  if (!S.image) return;
+  if (!S.image || S.kind === 'yaml') return;
   const file = S.image.path;
   const pos = S.view.state.selection.main.head;
   closeImageView();
@@ -4176,7 +4180,7 @@ function wireLinks() {
 function wireImageDrop() {
   const host = $('#editor');
   host.addEventListener('dragover', (e) => {
-    if (!hasFiles(e)) return;
+    if (!hasFiles(e) || S.kind === 'yaml') return; // nothing is inserted into posemark.yml
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
     dropHint.hidden = false;
@@ -4186,7 +4190,10 @@ function wireImageDrop() {
   });
   host.addEventListener('drop', async (e) => {
     if (!hasFiles(e)) return;
-    if (S.kind === 'yaml') return; // no images in posemark.yml; the window handler opens documents
+    if (S.kind === 'yaml') {
+      dropHint.hidden = true;
+      return; // no images in posemark.yml; the window handler opens documents
+    }
     e.preventDefault();
     e.stopPropagation();
     dropHint.hidden = true;
