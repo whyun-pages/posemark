@@ -747,3 +747,11 @@ body.theme-dark .md-alert-caution { --alert: #f85149; }
 /* ------------------------------------------------------------------ equation references */
 .md-eqref { color: var(--link); cursor: pointer; }
 .md-eqref:hover { text-decoration: underline; }
+
+/* ------------------------------------------------------------------ posemark.yml */
+/* Project settings edited as YAML: line numbers (warnings name lines), problems tinted. */
+.cm-editor.cm-yaml .cm-gutters { background: transparent; border: none; color: var(--fg-muted); font-family: var(--mono); font-size: .85em; }
+.cm-editor.cm-yaml .cm-lineNumbers .cm-gutterElement { padding: 0 10px 0 4px; min-width: 2.5em; }
+.cm-editor.cm-yaml .cm-diag { box-shadow: inset 3px 0 0 var(--diag); background: color-mix(in srgb, var(--diag) 10%, transparent); }
+.cm-editor.cm-yaml .cm-diag-warning { --diag: #b7791f; }
+.cm-editor.cm-yaml .cm-diag-error { --diag: var(--danger, #d73a49); }

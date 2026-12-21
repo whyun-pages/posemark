@@ -715,6 +715,60 @@ const cases = [
       return { ok: opened && back, actual: JSON.stringify({ opened, back }), expected: 'opens with the diagram, Esc puts it back in the document' };
     },
   },
+  {
+    id: 'project-yaml',
+    area: 'project',
+    name: 'posemark.yml opens as YAML: line numbers, plain quotes, problems on their lines, no Markdown commands; a .md switches back',
+    doc: '‸',
+    run: async (t) => {
+      const yml = path.join(work, 'posemark.yml');
+      fs.writeFileSync(yml, 'pdf-paper: A9\n\nfont-size: 20\n'); // two blocks, so focus mode would dim one
+      // front matter the Markdown document must still have read after the round trip
+      await js(`(() => { const v = window.__ink.view(); v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: '---\\ntypora-root-url: pics\\n---\\n\\n# One\\n\\nTwo\\n' } }); })()`);
+      await t.run('file:save'); // the scratch document, so switching files asks nothing
+      await t.run('view:focusMode'); // on in Markdown, suspended in YAML
+      await js(`window.__ink.openPath(${JSON.stringify(yml)})`);
+      await sleep(400);
+      const opened = await js(`({
+        body: document.body.classList.contains('doc-yaml'),
+        yaml: !!document.querySelector('.cm-editor.cm-yaml .cm-lineNumbers'),
+        outline: document.querySelector('#outline').textContent.trim(),
+        dimmed: !!document.querySelector('.cm-focus-dim'),
+      })`);
+      // a picture dragged over the YAML leaves no "drop to insert" overlay behind
+      opened.dropHint = await js(`(() => {
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3])], 'a.png', { type: 'image/png' }));
+        const host = document.querySelector('#editor .cm-content');
+        for (const type of ['dragover', 'drop']) host.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+        return document.querySelector('.drop-hint').hidden;
+      })()`);
+      await js(`(() => { const v = window.__ink.view(); v.dispatch({ selection: { anchor: v.state.doc.length } }); v.focus(); })()`);
+      await t.type('wechat-accent: "#d4380d"');
+      await t.run('fmt:bold'); // not for YAML: nothing happens
+      await sleep(600); // the check runs 300 ms after typing
+      const after = await js(`({
+        doc: window.__ink.view().state.doc.toString(),
+        marks: [...document.querySelectorAll('.cm-content .cm-diag')].map((l) => l.className.includes('warning') ? 'w' : 'e'),
+        tip: document.querySelector('.cm-content .cm-diag')?.title || '',
+      })`);
+      await t.run('file:save');
+      await js(`window.__ink.openPath(${JSON.stringify(docPath)})`);
+      await sleep(300);
+      const back = await js(`({
+        markdown: !document.body.classList.contains('doc-yaml') && !document.querySelector('.cm-lineNumbers') && !document.querySelector('.cm-diag'),
+        rootUrl: window.__ink.state.docMeta.rootUrl,
+        dimmed: !!document.querySelector('.cm-focus-dim'),
+      })`);
+      await t.run('view:focusMode'); // off again for whatever runs next
+      const ok =
+        opened.body && opened.yaml && /posemark\.yml/.test(opened.outline) && !opened.dimmed && opened.dropHint &&
+        after.doc === 'pdf-paper: A9\n\nfont-size: 20\nwechat-accent: "#d4380d"' &&
+        after.marks.join('') === 'ww' && /paper size|纸张/.test(after.tip) &&
+        back.markdown && /\/pics$/.test(back.rootUrl) && back.dimmed;
+      return { ok, actual: JSON.stringify({ opened, after, back }), expected: 'YAML mode (focus mode suspended, no drop overlay), straight quotes, two warned lines (A9, font-size); Markdown again after with its front matter read and focus mode back' };
+    },
+  },
 ];
 
 // Bugs found by this suite and not fixed yet. id -> what goes wrong.

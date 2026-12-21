@@ -590,9 +590,11 @@ async function dirEntries(dir) {
     const full = path.join(dir, it.name);
     const isDir = it.isDirectory();
     const image = !isDir && images.isImageName(it.name);
-    if (!isDir && !allFiles && !isMarkdownName(it.name) && !(showImages && image)) continue;
+    // posemark.yml is always listed: it opens in the editor, as YAML
+    const editable = isMarkdownName(it.name) || projectConfig.isConfigName(it.name);
+    if (!isDir && !allFiles && !editable && !(showImages && image)) continue;
     // pictures open in the image view inside the window, other files in their own app
-    const entry = { name: it.name, path: full, dir: isDir, markdown: isDir || isMarkdownName(it.name), image };
+    const entry = { name: it.name, path: full, dir: isDir, markdown: isDir || editable, image };
     if (needStat) {
       try {
         const st = await fsp.stat(full);
@@ -1532,10 +1534,13 @@ function registerIpc() {
       target = newProjectConfigPath(dir);
       if (!fs.existsSync(target)) await fsp.writeFile(target, projectConfig.TEMPLATE, 'utf8');
     }
-    // no program registered for .yml: show the file in its folder instead
-    const err = await shell.openPath(target);
-    if (err) shell.showItemInFolder(target);
-    return target;
+    return target; // the renderer opens it in the editor, as YAML
+  });
+  // the editor's posemark.yml, saved or not: the same parse and checks as loading it
+  ipcMain.handle('project:check', (_e, text) => {
+    const parsed = projectConfig.parseProjectYaml(String(text ?? ''));
+    if (parsed.error) return { error: parsed.error, warnings: [] };
+    return { error: null, warnings: projectConfig.sanitize(parsed.entries).warnings };
   });
   ipcMain.handle('search:folder', (_e, payload) => searchFolder(payload || {}));
   ipcMain.handle('search:replacePreview', (_e, payload) => previewReplaceInFolder(payload || {}));
