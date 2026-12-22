@@ -214,6 +214,10 @@ body.hide-sidebar .cm-editor .cm-content { padding: 0 72px; }
 }
 .md-table th { background: var(--table-head); font-weight: 640; }
 .md-table tr:nth-child(even) td { background: var(--table-zebra); }
+/* Pictures in a table are never dragged: opening a cell swaps its <img> for the source text, and
+   Chromium (Electron 45) crashes the renderer when a drag starts from an image that has lost its
+   layout (DragImageForImage), i.e. a click with a slight mouse move while the button is down. */
+.md-table img { -webkit-user-drag: none; }
 
 /* in-place table editing */
 .md-table-edit { cursor: default; }

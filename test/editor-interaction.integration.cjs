@@ -20,6 +20,8 @@ const docPath = path.join(work, 'notes.md');
 fs.writeFileSync(docPath, '');
 // a picture far larger than the editor column, for the full-size image view
 fs.writeFileSync(path.join(work, 'big.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1600" viewBox="0 0 2400 1600"><rect width="2400" height="1600" fill="#cde"/><text x="20" y="40" font-size="24">small print</text></svg>');
+// a real raster picture (the crash below needs one; an SVG does not trigger it)
+fs.copyFileSync(path.join(root, 'build', 'icon.png'), path.join(work, 'pic.png'));
 app.setPath('userData', path.join(work, 'profile'));
 app.commandLine.appendSwitch('force-device-scale-factor', '1');
 
@@ -695,6 +697,35 @@ const cases = [
       const st = await t.state();
       if (res.ok && st.line !== 3) return { ok: false, actual: `caret moved to line ${st.line}`, expected: 'caret stays on the image line' };
       return res;
+    },
+  },
+  {
+    id: 'image-in-table-drag',
+    area: 'image',
+    name: 'Pressing a picture in an open table grid and moving a little does not crash the page',
+    doc: 'x\u2038\n\n| a | b |\n| --- | --- |\n| ![](pic.png) | ![](pic.png) |\n\nafter',
+    run: async (t) => {
+      await sleep(300);
+      // opening a cell swaps its <img> for the source; a drag starting from that picture crashed
+      // the renderer (Chromium's DragImageForImage on an image without layout)
+      const press = async () => {
+        const at = await js(`(() => { const im = document.querySelector('.cm-content .md-table img'); if (!im) return null; const b = im.getBoundingClientRect(); return { x: b.left + Math.min(b.width, innerWidth - b.left) / 2, y: (Math.max(b.top, 0) + Math.min(b.bottom, innerHeight)) / 2 }; })()`);
+        if (!at) return false;
+        const send = async (type, x, y, extra = {}) => {
+          win.webContents.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), ...extra });
+          await sleep(40);
+        };
+        await send('mouseMove', at.x, at.y);
+        await send('mouseDown', at.x, at.y, { button: 'left', clickCount: 1 });
+        await sleep(100);
+        for (let k = 1; k <= 8; k++) await send('mouseMove', at.x + k * 3, at.y + k * 2, { button: 'left', modifiers: ['leftButtonDown'] });
+        await send('mouseUp', at.x + 24, at.y + 16, { button: 'left', clickCount: 1 });
+        await sleep(400);
+        return true;
+      };
+      const pressed = [await press(), await press()];
+      const alive = !win.webContents.isCrashed() && (await js('true').catch(() => false));
+      return { ok: alive && pressed.every(Boolean), actual: JSON.stringify({ pressed, alive }), expected: 'both presses land on a picture and the page stays alive' };
     },
   },
   {
