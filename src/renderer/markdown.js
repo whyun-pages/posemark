@@ -103,7 +103,9 @@ mdit.block.ruler.before('heading', 'posemark_lenient_heading', (state, startLine
 // ---------------------------------------------------------------------------
 function renderMath(tex, displayMode, env, number = 0) {
   try {
-    return renderTex(prepareTex(tex, { number, labels: env && env.mathLabels }), displayMode);
+    const html = renderTex(prepareTex(tex, { number, labels: env && env.mathLabels }), displayMode);
+    // the source rides along for exports that cannot show KaTeX (Copy as UBB writes `$tex$`)
+    return html.replace(/^<span class="katex(?:-display)?"/, (open) => `${open} data-tex="${mdit.utils.escapeHtml(tex)}"`);
   } catch (err) {
     const message = err && err.message ? err.message : String(err);
     return `<span class="katex-error" title="${mdit.utils.escapeHtml(message)}">${mdit.utils.escapeHtml(tex)}</span>`;

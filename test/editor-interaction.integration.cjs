@@ -769,6 +769,21 @@ const cases = [
       return { ok, actual: JSON.stringify({ opened, after, back }), expected: 'YAML mode (focus mode suspended, no drop overlay), straight quotes, two warned lines (A9, font-size); Markdown again after with its front matter read and focus mode back' };
     },
   },
+  {
+    id: 'copy-ubb',
+    area: 'export',
+    name: 'Copy as UBB puts forum BBCode on the clipboard, formulas as TeX',
+    doc: '# Title\n\nSay **hi** to $x^2$ and [them](https://example.com)‸',
+    run: async (t) => {
+      clipboard.writeText('(nothing copied)');
+      await t.run('export:copyUbb');
+      await sleep(400);
+      const copied = String(await clipboard.readText()).replace(/\r\n/g, '\n');
+      const flash = await js(`document.querySelector('#flash')?.textContent || ''`);
+      const want = '[size=6][b]Title[/b][/size]\n\nSay [b]hi[/b] to $x^2$ and [url=https://example.com]them[/url]';
+      return { ok: copied === want && /UBB/.test(flash), actual: JSON.stringify({ copied, flash }), expected: want };
+    },
+  },
 ];
 
 // Bugs found by this suite and not fixed yet. id -> what goes wrong.

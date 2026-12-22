@@ -21,6 +21,8 @@ const THEME_ID = /^[a-z0-9_-]{1,64}$/i; // the ids built-in and user themes get 
 const COLOUR = /^(?:#[0-9a-f]{3,8}|[a-z]{3,20}|(?:rgb|hsl)a?\([\d\s.,%\/]+\))$/i;
 const theme = { type: 'str', hint: 'a theme name such as default or night', check: (v) => THEME_ID.test(v) };
 const colour = { type: 'str', hint: 'a colour, e.g. "#d4380d"', check: (v) => COLOUR.test(v) };
+// the UBB image prefix ends up inside [img]…[/img]: a plain http(s) address, no brackets or spaces
+const WEB_ADDRESS = /^https?:\/\/[^\s[\]]+$/i;
 
 // config key → { type: 'bool' | 'num' | 'str', values?, min?, max?, check? }
 const PROJECT_KEYS = {
@@ -80,6 +82,10 @@ const PROJECT_KEYS = {
   wechatFirstLineIndent: bool,
   wechatCodeLang: bool,
   wechatLinkRefs: bool,
+  // Copy as UBB / Export › UBB
+  ubbDialect: oneOf('discuz', 'bbcode'),
+  ubbImageBase: { type: 'str', hint: 'a web address such as https://example.com/images/', check: (v) => WEB_ADDRESS.test(v) },
+  ubbCodeLang: bool,
 };
 
 // The short names a document's front matter already understands (`pdf-paper: A4`). `pdf-margin`
@@ -102,6 +108,9 @@ const FRONT_MATTER_ALIASES = {
   'html-head': 'htmlHead',
   'html-body': 'htmlBody',
   'image-width': 'exportImageWidth',
+  'ubb-dialect': 'ubbDialect',
+  'ubb-image-base': 'ubbImageBase',
+  'ubb-code-lang': 'ubbCodeLang',
 };
 
 // pdfPaperSize → pdf-paper-size (the standard spelling in posemark.yml)

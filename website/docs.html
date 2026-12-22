@@ -45,6 +45,7 @@
     <a href="#website-reader"><span lang="zh-CN">离线阅读与分享</span><span lang="en">Offline reading and sharing</span></a>
     <a href="#front-matter"><span lang="zh-CN">front matter 设置</span><span lang="en">Front matter settings</span></a>
     <a href="#wechat"><span lang="zh-CN">复制到公众号</span><span lang="en">Copy for WeChat</span></a>
+    <a href="#ubb"><span lang="zh-CN">复制为 UBB</span><span lang="en">Copy as UBB</span></a>
     <h4><span lang="zh-CN">个性化</span><span lang="en">Make it yours</span></h4>
     <a href="#themes"><span lang="zh-CN">主题与 CSS</span><span lang="en">Themes and CSS</span></a>
     <a href="#settings"><span lang="zh-CN">设置与草稿</span><span lang="en">Settings and drafts</span></a>
@@ -331,6 +332,25 @@ html-outline: true
       <p><b>Preferences › WeChat</b> tunes the colour theme, accent colour, heading style, font size, line height, spacing and first-line indent, with a live preview of the pasted result.</p>
     </div>
     <div class="shot"><img data-shot="wechat" src="assets/screenshots/wechat-zh.jpg" width="1600" height="970" loading="lazy" alt="Posemark WeChat layout and preview"></div>
+
+    <!-- ============================================================ ubb -->
+    <h2 id="ubb"><span lang="zh-CN">复制为 UBB（论坛）</span><span lang="en">Copy as UBB (forums)</span></h2>
+    <div lang="zh-CN">
+      <p><b>文件 › 导出 › 复制为 UBB</b> 把文档转成论坛用的 BBCode 放进剪贴板，粘贴到论坛编辑器的纯文本或代码模式即可；<b>文件 › 导出 › UBB（BBCode）</b> 则存成 <code>文件名.ubb.txt</code>。</p>
+      <ul>
+        <li>标题、粗体、列表、引用、表格、代码块、链接和脚注都会转成对应的标签；公式输出 TeX 原文，Mermaid 图表输出源码。</li>
+        <li>在 <b>偏好设置 › 导出 › UBB</b> 中选择论坛类型：Discuz!（默认）或通用 BBCode（phpBB 等）。</li>
+        <li>论坛读不到本地图片。填写<b>图片 URL 前缀</b>后，项目里的本地图片会换成“前缀 + 相对路径”，把图片文件夹原样上传即可；没填时状态栏会提示有几张需要手动上传。前缀也可以写在 <code>posemark.yml</code> 里：<code>ubb-image-base: https://…</code>。</li>
+      </ul>
+    </div>
+    <div lang="en">
+      <p><b>File › Export › Copy as UBB</b> puts the document on the clipboard as forum BBCode — paste it into the forum editor's plain-text or source mode. <b>File › Export › UBB (BBCode)</b> saves it as <code>name.ubb.txt</code>.</p>
+      <ul>
+        <li>Headings, bold, lists, quotes, tables, code blocks, links and footnotes become their tags; formulas are written as TeX and Mermaid diagrams as their source.</li>
+        <li><b>Preferences › Export › UBB</b> picks the forum style: Discuz! (default) or generic BBCode (phpBB and others).</li>
+        <li>Forums cannot read local pictures. With an <b>image URL prefix</b>, local pictures in the project become the prefix plus their relative path — upload the image folder as it is. Without one, the status bar says how many need uploading by hand. The prefix can also go in <code>posemark.yml</code>: <code>ubb-image-base: https://…</code>.</li>
+      </ul>
+    </div>
 
     <!-- ============================================================ themes -->
     <h2 id="themes"><span lang="zh-CN">主题与自定义 CSS</span><span lang="en">Themes and custom CSS</span></h2>

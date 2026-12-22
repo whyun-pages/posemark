@@ -63,6 +63,10 @@ const DEFAULTS = {
   wechatFirstLineIndent: false,
   wechatCodeLang: true,
   wechatLinkRefs: true,
+  // Copy as UBB / Export › UBB (see UBB_DEFAULTS in src/renderer/ubb.js)
+  ubbDialect: 'discuz',
+  ubbImageBase: '', // pictures below the project root (else the document folder) go under this address
+  ubbCodeLang: false,
   // images: 'copy' into the image folder / 'keep' the original path / 'upload' right away
   imageInsert: 'copy',
   imageFolder: 'assets', // relative to the document; `${filename}` = document name without extension

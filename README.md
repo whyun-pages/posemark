@@ -324,6 +324,7 @@ See [website export notes](src/renderer/site-export/README.md) for scope and ver
   YAML cannot be read (then none of it applies) — and Preferences mark the settings it overrides
 - Copy as HTML, copy as Markdown
 - **Copy for WeChat** (`Ctrl+Alt+C`, also in the editor's right-click menu) — see below
+- **Copy as UBB** / `File › Export › UBB (BBCode)` — see below
 
 ### Copy for WeChat
 
@@ -357,6 +358,30 @@ Caveats: 公众号 strips `border-radius` on some elements and rewrites `<table>
 blocks rely on `overflow-x: auto`, which the app-side editor honours but the phone-side preview may
 scroll less gracefully. Nothing that needs remote hosting (image uploads, 图床) is attempted.
 
+### Copy as UBB (BBCode)
+
+For forums: `File › Export › Copy as UBB` puts the document on the clipboard as BBCode, to paste
+into the forum editor's plain-text / source mode; `File › Export › UBB (BBCode)` saves the same text
+as `name.ubb.txt`, so it never replaces a `.txt` document (and works with Export with Previous and `posemark export -f ubb`).
+
+- Headings become bold text in a larger `[size]`, lists `[list]` / `[list=1]` (nested, task items as
+  ☐ / ☑), quotes and GitHub alerts `[quote]`, code blocks `[code]` with their text untouched, links
+  `[url]`, footnotes `[1]` with the notes at the end; in-page links (table of contents, footnote
+  marks) keep only their words. Formulas are written as their TeX (`$…$`, display maths in
+  `[code]`), mermaid diagrams as their source. Text that looks like a tag (`[b]`) gets a zero-width
+  space so the forum shows it as written.
+- **Forum style** (Preferences › Export › UBB): *Discuz!* (default — `[table]`, `[hr]`, highlight,
+  inline code in `[font=Consolas]`) or *generic BBCode* for phpBB and others (`[size]` in percent,
+  tables as aligned text in `[code]`).
+- **Image URL prefix**: forums cannot read local files. With a prefix such as
+  `https://example.com/images/`, a local picture below the project root (the folder of
+  `posemark.yml`, else the document's folder) becomes the prefix plus its relative path — upload the
+  folder as it is and the links work. Pictures outside that folder, and all of them without a prefix,
+  stay local paths; the status bar says how many need uploading by hand.
+- Project and document settings: `ubb-dialect: bbcode`, `ubb-image-base: https://…`,
+  `ubb-code-lang: true` in `posemark.yml` or the front matter (`--set ubb-dialect=bbcode` on the
+  command line).
+
 **Interface language**: English or 简体中文 (Preferences › General › Language, or follow the OS).
 Menus, dialogs, preferences, messages and editor hints are translated; switching applies at once.
 The English text is the translation key (`src/main/locales/zh-CN.js`), with `{name}` slots for
@@ -382,7 +407,7 @@ The installed app doubles as a command line tool (`src/main/cli-args.js` parses 
 posemark notes/                 # a folder opens in the sidebar, files in the editor
 posemark -n todo.md             # always a new window
 posemark --wait draft.md        # return when that window closes (git: core.editor="posemark --wait")
-posemark export a.md b.md -f pdf -o out/      # html | html-plain | pdf | png | wechat
+posemark export a.md b.md -f pdf -o out/      # html | html-plain | pdf | png | wechat | ubb
 posemark export a.md --theme night --paper Letter --landscape --margin "18 14" --set html-outline=true
 posemark --help
 ```

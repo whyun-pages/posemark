@@ -223,6 +223,10 @@ const TEMPLATE = `# Posemark project settings — apply to every document in thi
 # --- Copy for WeChat
 # wechat-accent: "#d4380d"
 # wechat-heading-style: bar    # bar | underline | badge | plain
+
+# --- Copy as UBB (forum BBCode)
+# ubb-dialect: discuz          # discuz | bbcode (phpBB and other boards)
+# ubb-image-base: https://example.com/images/   # local pictures below this folder go under this address
 `;
 
 module.exports = { FILE_NAMES, isConfigName, findProjectConfig, parseProjectYaml, sanitize, coerce, loadProject, TEMPLATE };
