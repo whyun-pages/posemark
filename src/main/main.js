@@ -1168,7 +1168,8 @@ const EXPORT_FORMATS = {
   'html-plain': { name: 'HTML', ext: 'html' },
   pdf: { name: 'PDF', ext: 'pdf' },
   png: { name: 'PNG Image', ext: 'png' },
-  ubb: { name: 'UBB (BBCode)', ext: 'txt' },
+  // .txt is also a document type Posemark edits: `notes.txt` exports to `notes.ubb.txt`
+  ubb: { name: 'UBB (BBCode)', ext: 'txt', suffix: 'ubb.txt' },
 };
 
 // Where the save dialog starts: the export folder preference, else next to the document. The
@@ -1179,18 +1180,30 @@ function exportDefaultPath(docPath, ext, folder = cfg('exportFolder')) {
   return path.join(dir, name);
 }
 
+// An export never replaces the document it came from (case-insensitive on Windows and macOS).
+function isSameFile(a, b) {
+  if (!a || !b) return false;
+  const norm = (p) => {
+    const abs = path.resolve(p);
+    return process.platform === 'linux' ? abs : abs.toLowerCase();
+  };
+  return norm(a) === norm(b);
+}
+
 // payload: { format, html, text, docPath, exportFolder, pdf, info, width, previous } (`text` for UBB)
 // `previous` skips the dialog and writes into the folder of the last export.
 async function exportDocument(win, payload) {
   const format = EXPORT_FORMATS[payload.format];
   if (!format) throw new Error(`unknown export format ${payload.format}`);
-  const defaultPath = exportDefaultPath(payload.docPath, format.ext, payload.exportFolder !== undefined ? payload.exportFolder : cfg('exportFolder'));
+  const defaultPath = exportDefaultPath(payload.docPath, format.suffix || format.ext, payload.exportFolder !== undefined ? payload.exportFolder : cfg('exportFolder'));
   let target;
   if (payload.previous) {
     const last = cfg('lastExport');
     const dir = (last && last.dir) || path.dirname(defaultPath);
     target = path.join(dir, path.basename(defaultPath));
-  } else {
+  }
+  // the previous folder would hit the document itself: ask instead
+  if (!target || isSameFile(target, payload.docPath)) {
     const res = await dialog.showSaveDialog(win, {
       defaultPath,
       filters: [{ name: format.name, extensions: [format.ext] }],
@@ -1198,6 +1211,7 @@ async function exportDocument(win, payload) {
     if (res.canceled || !res.filePath) return null;
     target = res.filePath;
   }
+  if (isSameFile(target, payload.docPath)) throw new Error(tr('That is the document being exported — pick another file name'));
   if (payload.format === 'pdf') await htmlToPdf(payload.html, target, payload.pdf, payload.info);
   else if (payload.format === 'png') await htmlToPng(payload.html, target, payload.width);
   else if (payload.format === 'ubb') await fsp.writeFile(target, String(payload.text ?? ''), 'utf8');
@@ -1376,7 +1390,7 @@ async function runCliExport(cli) {
     await new Promise((r) => setTimeout(r, 100));
   }
   if (cli.noProject) await js('window.__ink.useProject(false)');
-  const ext = { html: 'html', 'html-plain': 'html', pdf: 'pdf', png: 'png', wechat: 'html', ubb: 'txt' }[cli.format];
+  const ext = { html: 'html', 'html-plain': 'html', pdf: 'pdf', png: 'png', wechat: 'html', ubb: 'ubb.txt' }[cli.format];
   const many = cli.inputs.length > 1;
   const outIsDir = !!cli.out && (many || /[\\/]$/.test(cli.out) || (fs.existsSync(cli.out) && fs.statSync(cli.out).isDirectory()));
   if (outIsDir) fs.mkdirSync(cli.out, { recursive: true });
@@ -1386,6 +1400,8 @@ async function runCliExport(cli) {
     const base = path.basename(file).replace(/\.[^.]+$/, '');
     const target = outIsDir ? path.join(cli.out, `${base}.${ext}`) : cli.out || path.join(path.dirname(file), `${base}.${ext}`);
     try {
+      // `-o notes.txt` on notes.txt would replace the source with its export
+      if (isSameFile(target, file)) throw new Error('the output would replace the input file — choose another -o');
       await js(`window.__ink.openPath(${JSON.stringify(file)})`);
       await new Promise((r) => setTimeout(r, 300));
       // a broken posemark.yml stops the export rather than silently using other settings

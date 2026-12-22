@@ -596,6 +596,7 @@ module.exports = {
     '项目根目录（没有项目时为文档所在文件夹）下的本地图片，换成“这个地址 + 相对路径”，如 https://example.com/images/。留空则保留本地路径，需要手动上传',
   'Show code block language above the code': '在代码块上方显示语言名',
   'Copied as UBB': '已复制为 UBB，可粘贴到论坛',
+  'That is the document being exported — pick another file name': '这是正在导出的文档本身，请换一个文件名',
   '{n} image under the URL prefix': '{n} 张图片已换成线上地址',
   '{n} images under the URL prefix': '{n} 张图片已换成线上地址',
   '{n} local image to upload by hand': '{n} 张本地图片需要手动上传',

@@ -130,5 +130,7 @@ Markdown 源文本
 - **三个设置项**：`ubbDialect`（discuz / bbcode）、`ubbImageBase`、`ubbCodeLang`。偏好设置、`posemark.yml`、front matter 都能设置，命令行用 `--set ubb-dialect=bbcode`。
 - **公式原文**：`renderFragment` 渲染公式时在 KaTeX 最外层的 span 上加了 `data-tex`，UBB 转换从这里取 TeX。其他导出多了这一个属性，显示不受影响。
 - **bbcode 方言的取舍**：标题字号按 phpBB 的百分比（150 / 130 / 115）；行内代码用反引号；高亮退化为 `[b]`；分隔线用一行破折号。
+  - 没有表格标签，表格画成 `[code]` 里的等宽文字表格。论坛不解析 `[code]` 里的标签，所以单元格只放纯文本：去掉加粗等格式，链接写成"文字 (网址)"，图片写成替代文字或网址。
+- **导出文件名**：UBB 文件叫 `文件名.ubb.txt`。`.txt` 也是 Posemark 能编辑的文档，用这个名字才不会和原文件同名；另外导出目标和正在编辑的文档相同时一律不写（"用上次的设置导出"改为弹保存框，保存框里选了原文件就报错，命令行也报错）。
 - **单元测试**：`renderFragment` 在 node 里可以直接跑，所以测试从 Markdown 一路测到 UBB，DOM 用 `@xmldom/xmldom` 解析，不用手搓节点。
 - **第 9 节的待确认项**按默认处理：默认 Discuz! 方言；"复制"和"导出文件"两个入口都做；本地图片在没设前缀时只提示。

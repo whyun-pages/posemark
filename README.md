@@ -362,7 +362,7 @@ scroll less gracefully. Nothing that needs remote hosting (image uploads, 图床
 
 For forums: `File › Export › Copy as UBB` puts the document on the clipboard as BBCode, to paste
 into the forum editor's plain-text / source mode; `File › Export › UBB (BBCode)` saves the same text
-as a `.txt` (and works with Export with Previous and `posemark export -f ubb`).
+as `name.ubb.txt`, so it never replaces a `.txt` document (and works with Export with Previous and `posemark export -f ubb`).
 
 - Headings become bold text in a larger `[size]`, lists `[list]` / `[list=1]` (nested, task items as
   ☐ / ☑), quotes and GitHub alerts `[quote]`, code blocks `[code]` with their text untouched, links

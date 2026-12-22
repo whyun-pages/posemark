@@ -60,12 +60,19 @@ export function ubbImage(src, { imageBase = '', baseDir = '' } = {}) {
     file = file.replace(/^file:\/*/i, '');
     if (!/^[A-Za-z]:/.test(file)) file = '/' + file;
   }
-  try {
-    file = decodeURI(file);
-  } catch {
-    /* keep it */
-  }
-  file = file.replace(/\\/g, '/');
+  // each segment fully (decodeURI would leave %23 / %3F, which then get encoded twice);
+  // a segment that is not valid percent-encoding (`100%.png`) stays as written
+  file = file
+    .replace(/\\/g, '/')
+    .split('/')
+    .map((seg) => {
+      try {
+        return decodeURIComponent(seg);
+      } catch {
+        return seg;
+      }
+    })
+    .join('/');
   const base = /^https?:\/\/\S+$/i.test(imageBase) ? imageBase.replace(/\/+$/, '') : '';
   if (base) {
     const absolute = /^[A-Za-z]:\//.test(file) || file.startsWith('/');
@@ -130,12 +137,45 @@ export function htmlToUbb(root, options = {}) {
     return block(`${ordered ? '[list=1]' : '[list]'}\n${items.join('\n')}\n[/list]`);
   };
 
-  const tableRows = (el) => {
+  // A cell for the text table inside [code], where a board shows tags literally: words only,
+  // links as "text (address)", pictures as their alt text or address.
+  const plain = (n) => {
+    if (n.nodeType === 3) return escapeText(String(n.nodeValue ?? n.textContent ?? ''));
+    if (n.nodeType !== 1) return '';
+    const tag = tagOf(n);
+    if (SKIP.has(tag) || hasClass(n, 'footnote-back')) return '';
+    const tex = attr(n, 'data-tex');
+    if (tex) return `$${escapeText(tex.trim())}$`;
+    if (tag === 'br') return ' ';
+    if (tag === 'input') return attr(n, 'type').toLowerCase() === 'checkbox' ? (hasAttr(n, 'checked') ? '☑ ' : '☐ ') : '';
+    if (tag === 'img') {
+      const alt = attr(n, 'alt').trim();
+      if (alt) return escapeText(alt);
+      const { url, kind } = ubbImage(attr(n, 'src'), O);
+      if (kind === 'inline' || !url) {
+        stats.skipped++;
+        return '';
+      }
+      stats[kind]++;
+      return url;
+    }
+    const inner = kids(n).map(plain).join('');
+    if (tag === 'a') {
+      const href = attr(n, 'href').trim();
+      if (!href || href.startsWith('#')) return inner;
+      const text = inner.trim();
+      if (!text || text === href || `mailto:${text}` === href) return href;
+      return `${text} (${href})`;
+    }
+    return inner;
+  };
+
+  const tableRows = (el, cell) => {
     const rows = [];
     const visit = (n) => {
       for (const c of kids(n)) {
         const t = tagOf(c);
-        if (t === 'tr') rows.push(kids(c).filter((x) => /^t[dh]$/.test(tagOf(x))).map((x) => ({ head: tagOf(x) === 'th', text: tight(walkKids(x)).replace(/\n/g, ' ') })));
+        if (t === 'tr') rows.push(kids(c).filter((x) => /^t[dh]$/.test(tagOf(x))).map((x) => ({ head: tagOf(x) === 'th', text: cell(x) })));
         else if (t === 'thead' || t === 'tbody' || t === 'tfoot') visit(c);
       }
     };
@@ -144,7 +184,9 @@ export function htmlToUbb(root, options = {}) {
   };
 
   const table = (el) => {
-    const rows = tableRows(el);
+    const rows = D.table
+      ? tableRows(el, (x) => tight(walkKids(x)).replace(/\n/g, ' '))
+      : tableRows(el, (x) => kids(x).map(plain).join('').replace(/\s+/g, ' ').trim());
     if (!rows.length) return '';
     if (D.table) {
       const body = rows.map((r) => `[tr]${r.map((c) => `[td]${c.head ? `[b]${c.text}[/b]` : c.text}[/td]`).join('')}[/tr]`).join('\n');

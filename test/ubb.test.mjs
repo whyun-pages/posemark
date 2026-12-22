@@ -41,6 +41,21 @@ test('tables: [table] for Discuz, an aligned text table in [code] for generic BB
   assert.equal(text(md, { dialect: 'bbcode' }), '[code]| a   | 名字 |\n|-----|------|\n| 1   | x    |[/code]');
 });
 
+test('text tables hold plain words: a board shows tags inside [code] as written', () => {
+  const md = '| 名 | 链接 |\n|---|---|\n| **Alice** | [博客](https://a.com) |\n| ![logo](https://x.example/l.png) | ![](https://x.example/p.png) |';
+  const out = ubb(md, { dialect: 'bbcode' });
+  assert.match(out.text, /\n\| Alice \| 博客 \(https:\/\/a\.com\) +\|\n/);
+  assert.ok(out.text.includes('\n| logo  | https://x.example/p.png |'), out.text);
+  assert.doesNotMatch(out.text, /\[(b|url|img)[\]=]/);
+  // widths follow the plain text: every row is as wide as the header
+  const lines = out.text.replace(/^\[code\]|\[\/code\]$/g, '').split('\n');
+  const width = (l) => l.length + (l.match(/[\u4e00-\u9fff]/g) || []).length; // CJK = 2 columns
+  assert.equal(new Set(lines.map(width)).size, 1, out.text);
+  assert.equal(out.stats.remote, 1); // only the picture written out as an address
+  // Discuz keeps the formatting inside [table]
+  assert.match(text(md), /\[td\]\[b\]Alice\[\/b\]\[\/td\]\[td\]\[url=https:\/\/a\.com\]博客\[\/url\]\[\/td\]/);
+});
+
 test('code blocks keep their text, blank lines and brackets; the language line is optional', () => {
   const md = '```js\nlet a = [b];\n\n\n  x()\n```';
   assert.equal(text(md), '[code]let a = [b];\n\n\n  x()[/code]');
@@ -97,6 +112,14 @@ test('image addresses: a document never saved, odd prefixes, file URLs', () => {
   assert.deepEqual(ubbImage('pics/a.png', { imageBase: 'javascript:alert(1)' }), { url: 'pics/a.png', kind: 'local' });
   assert.deepEqual(ubbImage('file:///C:/site/a%20b.png?v=3', { imageBase: 'https://h.example', baseDir: 'C:/site' }), { url: 'https://h.example/a%20b.png', kind: 'mapped' });
   assert.deepEqual(ubbImage('file:///C:/site/a.png', { baseDir: 'C:/site' }), { url: 'C:/site/a.png', kind: 'local' });
+});
+
+test('image addresses: # and ? in a file name are encoded once, not twice', () => {
+  const opts = { imageBase: 'https://cdn.example', baseDir: 'C:/site' };
+  assert.deepEqual(ubbImage('file:///C:/site/pics/pic%23one%3F.png', opts), { url: 'https://cdn.example/pics/pic%23one%3F.png', kind: 'mapped' });
+  assert.deepEqual(ubbImage('file:///C:/site/pic%23one.png', { baseDir: 'C:/site' }), { url: 'C:/site/pic#one.png', kind: 'local' });
+  // a lone % is not an escape: kept as written, then encoded
+  assert.deepEqual(ubbImage('pics/100%.png', opts), { url: 'https://cdn.example/pics/100%25.png', kind: 'mapped' });
 });
 
 test('settings: front matter and posemark.yml set the style, unknown values fall back', () => {
