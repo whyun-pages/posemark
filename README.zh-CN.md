@@ -45,7 +45,7 @@ pnpm icons           # 从 build/icon.svg 重新生成所有图标
 先修改 `package.json` 中的 `version` 并提交，再推送对应的 tag：
 
 ```bash
-git tag v0.4.11 && git push origin v0.4.11
+git tag v0.5.0 && git push origin v0.5.0
 ```
 
 发布工作流会构建 Windows（NSIS 安装程序 + 便携版 zip）、macOS（dmg，x64 + arm64）和 Linux
