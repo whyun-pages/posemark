@@ -10,7 +10,7 @@ confirmed in current docs and should be re-checked against the live Partner Cent
 | Product name | must match a reserved name | `Posemark` |
 | Description | required, ≤ 10,000 chars, plain text, no HTML / code / URLs | 4,714 |
 | Short description | optional, ≤ 1,000 chars (only the first ~270 shown in some views) | 195 |
-| What's new in this version | ≤ 1,500 chars — leave blank on the first submission | 0.4.10 update text |
+| What's new in this version | ≤ 1,500 chars — leave blank on the first submission | 0.4.11 update text |
 | Product features | up to 20 items, ≤ 200 chars each, no own bullets | 20 items, longest 121 |
 | Search terms | up to 7 terms, ≤ 30 chars each; not shown to users; avoid competitor brand names and words like "free"/"best" | 7, longest 21 |
 | Screenshot captions | ≤ 200 chars each, up to 10 desktop screenshots | 7 screenshots and captions carried forward from 0.4.0, see `update-0.4.0.md` |
@@ -121,10 +121,14 @@ markdown to pdf
 
 ## What's new in this version
 
-Text for the 0.4.10 update.
+Text for the 0.4.11 update.
 
 ```
-Copy for WeChat: fixed long lines in code blocks showing extra-wide spaces when they wrap on a phone after pasting into the WeChat Official Account editor.
+Export as UBB (BBCode): File > Export adds "Copy as UBB" and "UBB (BBCode)", ready to paste into forums. Choose Discuz! or generic BBCode; with an image URL prefix set, local pictures become web addresses.
+Project settings: put a posemark.yml in a folder to set export, PDF, WeChat theme and other options for every document in it. File > Project Settings… opens it right in Posemark, marks problem lines with the reason and applies changes on save; the status bar shows which project settings are in use.
+Code blocks: JSON keys, HTML attribute names and JavaScript object keys now have their own colour.
+Chinese interface: the labels over live previews, alert titles and the WeChat preview status are now translated.
+Fixed a crash that turned the window white when pressing a picture in a table and moving the mouse slightly.
 ```
 
 ## Copyright and trademark info
