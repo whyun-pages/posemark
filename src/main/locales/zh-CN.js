@@ -269,6 +269,7 @@ module.exports = {
   'Select row — drag or Shift+click for more': '选择行，拖动或按住 Shift 点击可选多行',
   'Select row': '选择行',
   'Delete selected rows': '删除选中的行',
+  'Clear cells': '清空单元格',
   'Row above': '在上方插入行',
   'Row below': '在下方插入行',
   'Delete row': '删除行',
