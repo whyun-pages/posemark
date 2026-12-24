@@ -1,7 +1,7 @@
 # 表格单元格区域选择改造方案
 
 > 状态：草案 v1（2026-12-24）　对应 issue：[#29](https://github.com/whyun-pages/posemark/issues/29)　基线：`main` 2d0213c（Posemark 0.5.0）
-> 第 3 节的五项决定已于 2026-12-24 按建议确认。第一期（PR 1–3 的内容）已在分支 `feat/table-cell-selection` 上实现，尚未提交和合并；第二期未开始。
+> 第 3 节的五项决定已于 2026-12-24 按建议确认。第一期（PR 1–3 的内容）已在分支 `feat/table-cell-selection` 上实现，合在一个 PR 里（#30），尚未合并；第二期未开始。
 
 ## 1. 现状
 
