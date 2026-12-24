@@ -78,6 +78,65 @@ export function serializeRows(model, from, to) {
   return out.join('\n');
 }
 
+/** The rectangle two cells span: rows `top`…`bottom` (-1 is the header), columns `left`…`right`. */
+export function cellRect(anchor, head) {
+  return {
+    top: Math.min(anchor.r, head.r),
+    bottom: Math.max(anchor.r, head.r),
+    left: Math.min(anchor.c, head.c),
+    right: Math.max(anchor.c, head.c),
+  };
+}
+
+const rowOf = (model, r) => (r < 0 ? model.header : model.rows[r]);
+
+/** The cells of a rectangle, row by row. */
+export function cellsIn(model, rect) {
+  const out = [];
+  for (let r = rect.top; r <= rect.bottom; r++) out.push(rowOf(model, r).slice(rect.left, rect.right + 1));
+  return out;
+}
+
+/** A rectangle of cells as Markdown rows; the header in it brings its delimiter row along. */
+export function serializeCells(model, rect) {
+  const out = [];
+  for (let r = rect.top; r <= rect.bottom; r++) {
+    out.push(rowSource(rowOf(model, r).slice(rect.left, rect.right + 1)));
+    if (r < 0) out.push(delimiterSource(model.aligns.slice(rect.left, rect.right + 1)));
+  }
+  return out.join('\n');
+}
+
+/** Empties the cells of a rectangle; false when they were empty already. */
+export function clearCells(model, rect) {
+  let changed = false;
+  for (let r = rect.top; r <= rect.bottom; r++) {
+    const row = rowOf(model, r);
+    for (let c = rect.left; c <= rect.right; c++) {
+      if (row[c] === '') continue;
+      row[c] = '';
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/**
+ * Writes `cells` (rows of cell texts) over the table with their top left corner at `at`. What
+ * reaches past the last row or column is dropped. Returns the rectangle written, null for none.
+ */
+export function pasteCells(model, at, cells) {
+  const rows = Array.isArray(cells) ? cells.filter(Array.isArray) : [];
+  const height = Math.min(rows.length, model.rows.length - at.r);
+  const width = Math.min(Math.max(0, ...rows.map((row) => row.length)), model.header.length - at.c);
+  if (height <= 0 || width <= 0 || at.r < -1 || at.c < 0) return null;
+  for (let i = 0; i < height; i++) {
+    const row = rowOf(model, at.r + i);
+    for (let j = 0; j < width; j++) row[at.c + j] = String(rows[i][j] ?? '');
+  }
+  return { top: at.r, bottom: at.r + height - 1, left: at.c, right: at.c + width - 1 };
+}
+
 /**
  * The cell holding the source range `from`…`to` (offsets into `source`), as
  * `{ r, c, start, end }`: r is -1 for the header, start/end are offsets in the cell's text. A
