@@ -68,6 +68,8 @@ const NAV_DOC = [
 
 const ROWS_DOC = '| h0 | h1 |\n| --- | --- |\n| r0c0 | r0c1 |\n| r1c0 | r1c1 |\n| r2c0 | r2c1 |\n| a\\|b fox | **r3** |';
 
+const CELLS_DOC = '| h0 | h1 | h2 |\n| --- | --- | --- |\n| a0 | a1 | a2 |\n| b0 | b1 | b2 |\n| c0 | c1 | c2 |';
+
 const same = (actual, expected) => ({ ok: JSON.stringify(actual) === JSON.stringify(expected), actual: JSON.stringify(actual), expected: JSON.stringify(expected) });
 
 const SELECT_ALL_DOC = [
@@ -649,6 +651,209 @@ const cases = [
     },
   },
 
+  // ---- table: a block of cells
+  {
+    id: 'table-cells-drag',
+    area: 'table',
+    name: 'Dragging from one cell to another selects the cells between them, not rows',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      const doc = (await t.state()).doc;
+      await step(['clickCell', 0, 0]);
+      await t.dragCells([0, 0], [1, 1]);
+      const down = await t.cells();
+      await t.dragCells([2, 2], [1, 1]);
+      return same([down, await t.cells(), await t.rows(), (await t.state()).doc === doc], [['0,0', '0,1', '1,0', '1,1'], ['1,1', '1,2', '2,1', '2,2'], [], true]);
+    },
+  },
+  {
+    id: 'table-cells-text',
+    area: 'table',
+    name: 'A drag that stays inside one cell still selects its text',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      await step(['clickCell', 1, 1]);
+      const box = await js(`(() => {
+        const b = document.querySelector('.cm-content .md-table-edit [data-r="1"][data-c="1"]').getBoundingClientRect();
+        return { left: b.left, right: b.right, y: b.top + b.height / 2 };
+      })()`);
+      const send = async (type, x, extra) => {
+        win.webContents.sendInputEvent({ type, x: Math.round(x), y: Math.round(box.y), ...extra });
+        await sleep(60);
+      };
+      const held = { modifiers: ['leftButtonDown'], button: 'left' };
+      await send('mouseDown', box.left + 3, { button: 'left', clickCount: 1 });
+      await send('mouseMove', (box.left + box.right) / 2, held);
+      await send('mouseMove', box.right - 3, held);
+      await send('mouseUp', box.right - 3, { button: 'left', clickCount: 1 });
+      await sleep(100);
+      return same([await t.cells(), await t.cell()], [[], ['1,1', 'b1']]);
+    },
+  },
+  {
+    id: 'table-cells-back',
+    area: 'table',
+    name: 'Dragged out and back, the first cell stays selected as a cell',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      await step(['clickCell', 0, 0]);
+      await t.dragCells([1, 1], [1, 2], { back: true });
+      return same(await t.cells(), ['1,1']);
+    },
+  },
+  {
+    id: 'table-cells-closed',
+    area: 'table',
+    name: 'A press on a table that is not being edited goes on as a drag over its cells',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      await t.dragCells([0, 1], [2, 2]);
+      return same(await t.cells(), ['0,1', '0,2', '1,1', '1,2', '2,1', '2,2']);
+    },
+  },
+  {
+    id: 'table-cells-delete',
+    area: 'table',
+    name: 'Delete empties the selected cells and keeps the rows; one Undo brings the text back',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    fresh: true,
+    run: async (t) => {
+      const doc = (await t.state()).doc;
+      await step(['clickCell', 0, 0]);
+      await t.dragCells([0, 1], [1, 2]);
+      await t.key('Delete');
+      await sleep(150);
+      const after = (await t.state()).doc;
+      const kept = await t.cells();
+      await t.key('Ctrl+Z');
+      await sleep(150);
+      return same(
+        [after, kept, (await t.state()).doc === doc],
+        ['intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n| a0 |  |  |\n| b0 |  |  |\n| c0 | c1 | c2 |\n\nend', ['0,1', '0,2', '1,1', '1,2'], true],
+      );
+    },
+  },
+  {
+    id: 'table-cells-header',
+    area: 'table',
+    name: 'The header can be part of the selection and is emptied like any cell',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      await step(['clickCell', 0, 0]);
+      await t.dragCells([-1, 1], [0, 1]);
+      const picked = await t.cells();
+      await t.key('Backspace');
+      await sleep(150);
+      return same([picked, (await t.state()).doc], [['-1,1', '0,1'], 'intro\n\n| h0 |  | h2 |\n| --- | --- | --- |\n| a0 |  | a2 |\n| b0 | b1 | b2 |\n| c0 | c1 | c2 |\n\nend']);
+    },
+  },
+  {
+    id: 'table-cells-copy-paste',
+    area: 'table',
+    name: 'Copied cells are Markdown rows and an HTML table, and paste over cells up to the table edge',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      clipboard.clear();
+      await step(['clickCell', 0, 0]);
+      await t.dragCells([0, 0], [1, 1]);
+      await t.key('Ctrl+C');
+      await sleep(150);
+      const html = await js(`(() => {
+        const dt = new DataTransfer();
+        document.activeElement.dispatchEvent(new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true }));
+        return dt.getData('text/html');
+      })()`);
+      const text = (await clipboard.readText()).replace(/\r\n/g, '\n');
+      // into the cell being edited: the block starts there and loses what does not fit
+      await step(['clickCell', 2, 2]);
+      win.webContents.paste();
+      await sleep(250);
+      const edge = [(await t.state()).doc, await t.cells()];
+      // onto a selection: from its top left corner
+      await t.dragCells([1, 1], [1, 2]);
+      win.webContents.paste();
+      await sleep(250);
+      return same(
+        [text, html, ...edge, (await t.state()).doc, await t.cells()],
+        [
+          '| a0 | a1 |\n| b0 | b1 |',
+          '<table><tbody><tr><td>a0</td><td>a1</td></tr><tr><td>b0</td><td>b1</td></tr></tbody></table>',
+          'intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n| a0 | a1 | a2 |\n| b0 | b1 | b2 |\n| c0 | c1 | a0 |\n\nend',
+          ['2,2'],
+          'intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n| a0 | a1 | a2 |\n| b0 | a0 | a1 |\n| c0 | b0 | b1 |\n\nend',
+          ['1,1', '1,2', '2,1', '2,2'],
+        ],
+      );
+    },
+  },
+  {
+    id: 'table-cells-cut',
+    area: 'table',
+    name: 'Ctrl+X and Edit › Cut take the text of the selected cells and leave them empty',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      clipboard.clear();
+      await step(['clickCell', 0, 0]);
+      await t.dragCells([0, 0], [0, 1]);
+      await t.key('Ctrl+X');
+      await sleep(150);
+      const keys = await clipboard.readText();
+      await t.dragCells([2, 1], [2, 2]);
+      win.webContents.cut();
+      await sleep(200);
+      return same(
+        [keys, await clipboard.readText(), (await t.state()).doc],
+        ['| a0 | a1 |', '| c1 | c2 |', 'intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n|  |  | a2 |\n| b0 | b1 | b2 |\n| c0 |  |  |\n\nend'],
+      );
+    },
+  },
+  {
+    id: 'table-cells-keys',
+    area: 'table',
+    name: 'Shift+click and Shift+arrows extend the cells, an arrow or Esc goes back to one cell',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      const doc = (await t.state()).doc;
+      await step(['clickCell', 0, 0]);
+      await t.clickCellWith(1, 1, ['shift']);
+      const clicked = await t.cells();
+      await t.key('Shift+ArrowRight');
+      await t.key('Shift+ArrowDown');
+      const grown = await t.cells();
+      await t.clickCellWith(0, 1, ['shift']);
+      const shrunk = await t.cells();
+      await t.key('ArrowDown');
+      const moved = [await t.cells(), (await t.cell())[0]];
+      await t.dragCells([0, 0], [1, 0]);
+      await t.key('Escape');
+      return same(
+        [clicked, grown.length, shrunk, ...moved, await t.cells(), (await t.cell())[0], (await t.state()).doc === doc],
+        [['0,0', '0,1', '1,0', '1,1'], 9, ['0,0', '0,1'], [], '1,1', [], '1,0', true],
+      );
+    },
+  },
+  {
+    id: 'table-cells-menu',
+    area: 'table',
+    name: 'A right-click inside the selected cells keeps them and offers Clear cells',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      await step(['clickCell', 0, 0]);
+      await t.dragCells([1, 0], [2, 1]);
+      const at = await centreOf('.cm-content .md-table-edit [data-r="2"][data-c="0"]');
+      for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: Math.round(at.x), y: Math.round(at.y), button: 'right', clickCount: 1 });
+      await sleep(150);
+      const kept = await t.cells();
+      const labels = await js(`[...document.querySelectorAll('.md-tbl-menu:not([hidden]) button')].slice(0, 3).map((b) => b.textContent)`);
+      await js(`[...document.querySelectorAll('.md-tbl-menu:not([hidden]) button')].find((b) => ['Clear cells', '清空单元格'].includes(b.textContent)).click()`);
+      await sleep(150);
+      return same(
+        [kept, labels.length, (await t.state()).doc],
+        [['1,0', '1,1', '2,0', '2,1'], 3, 'intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n| a0 | a1 | a2 |\n|  |  | b2 |\n|  |  | c2 |\n\nend'],
+      );
+    },
+  },
+
   // ---- images
   {
     id: 'image-view-button',
@@ -982,6 +1187,44 @@ const t = {
     }
     await send('mouseUp', to === r ? grip : { x: grip.x, y: (await row(to)).y }, { button: 'left', clickCount: 1 });
     await sleep(100);
+  },
+  // The cells selected as a block, as "row,column" (-1 is the header row).
+  cells: () => js(`[...document.querySelectorAll('.cm-content .md-cell-selected')].map((el) => el.dataset.r + ',' + el.dataset.c)`),
+  // The middle of cell [r, c], in the grid being edited or else in the table as it is shown.
+  cellCentre: async ([r, c]) =>
+    (await centreOf(`.cm-content .md-table-edit [data-r="${r}"][data-c="${c}"]`)) ||
+    centreOf(r < 0 ? `.cm-content .md-table thead th:nth-child(${c + 1})` : `.cm-content .md-table tbody tr:nth-child(${r + 1}) td:nth-child(${c + 1})`),
+  // Presses the left button in cell `from` and drags to cell `to`; with `back`, on to `from` again.
+  async dragCells(from, to, { back = false } = {}) {
+    const send = async (type, at, extra = {}) => {
+      win.webContents.sendInputEvent({ type, x: Math.round(at.x), y: Math.round(at.y), ...extra });
+      await sleep(60);
+    };
+    const held = { modifiers: ['leftButtonDown'], button: 'left' };
+    const start = await t.cellCentre(from);
+    if (!start) throw Error('no cell to press');
+    await send('mouseMove', start);
+    await send('mouseDown', start, { button: 'left', clickCount: 1 });
+    await sleep(200); // a table that was only shown opens for editing under the press
+    const a = await t.cellCentre(from);
+    const b = await t.cellCentre(to);
+    await send('mouseMove', { x: a.x + 2, y: a.y + 1 }, held);
+    await send('mouseMove', { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, held);
+    await send('mouseMove', b, held);
+    if (back) {
+      await send('mouseMove', { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, held);
+      await send('mouseMove', a, held);
+    }
+    await send('mouseUp', back ? a : b, { button: 'left', clickCount: 1 });
+    await sleep(120);
+  },
+  async clickCellWith(r, c, modifiers) {
+    const at = await t.cellCentre([r, c]);
+    for (const type of ['mouseDown', 'mouseUp']) {
+      win.webContents.sendInputEvent({ type, x: Math.round(at.x), y: Math.round(at.y), button: 'left', clickCount: 1, modifiers });
+      await sleep(30);
+    }
+    await sleep(120);
   },
   async run(id) {
     await js(`window.__ink.run(${JSON.stringify(id)})`);

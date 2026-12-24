@@ -252,8 +252,11 @@ body.hide-sidebar .cm-editor .cm-content { padding: 0 72px; }
 .md-row-handle:hover { box-shadow: inset 0 0 0 1px var(--accent); }
 .md-table-edit:focus { outline: none; }
 .md-table-input tr.md-row-selected th, .md-table-input tr.md-row-selected td { background: var(--selection); }
+/* a block of cells picked by dragging over them; the `tr` puts it above the striped rows */
+.md-table-input tr th.md-cell-selected, .md-table-input tr td.md-cell-selected { background: var(--selection); }
 /* CodeMirror paints selections in focused widgets in the system colour; the rows have their own */
-.cm-editor .cm-content .md-table-edit.md-rows-selected:focus ::selection { background-color: transparent !important; }
+.cm-editor .cm-content .md-table-edit.md-rows-selected:focus ::selection,
+.cm-editor .cm-content .md-table-edit.md-cells-selected:focus ::selection { background-color: transparent !important; }
 .cm-editor .cm-content .md-table-input :focus::selection { color: HighlightText; }
 .md-table-hint {
   display: flex;
