@@ -720,10 +720,14 @@ export class EditableTableWidget extends WidgetType {
       caret.setStart(dom.focusNode, dom.focusOffset);
       const at = caret.getClientRects()[0];
       if (!at) return true; // an empty cell
-      const box = cell.getBoundingClientRect();
-      const style = getComputedStyle(cell);
-      if (key === 'ArrowUp') return at.top - box.top - parseFloat(style.paddingTop) < at.height * 0.6;
-      return box.bottom - parseFloat(style.paddingBottom) - at.bottom < at.height * 0.6;
+      // Against the lines of the cell's own text: a taller cell beside it makes the cell itself
+      // higher than they are.
+      const all = document.createRange();
+      all.selectNodeContents(cell);
+      const lines = [...all.getClientRects()];
+      if (!lines.length) return true;
+      if (key === 'ArrowUp') return at.top - Math.min(...lines.map((line) => line.top)) < at.height * 0.6;
+      return Math.max(...lines.map((line) => line.bottom)) - at.bottom < at.height * 0.6;
     };
 
     function makeCell(r, c, header) {
@@ -1045,13 +1049,21 @@ export class EditableTableWidget extends WidgetType {
     }
 
     // The table in copied HTML, as rows of cell texts: what spreadsheets and web pages copy.
+    const BREAK = '\u0001';
+    const BLOCKS = 'p, div, li, h1, h2, h3, h4, h5, h6, blockquote, pre, tr';
     const htmlCells = (html) => {
       if (!/<table[\s>]/i.test(html)) return null;
       const found = new DOMParser().parseFromString(html, 'text/html').querySelector('table');
       const rows = [...(found ? found.rows : [])].map((row) =>
         [...row.cells].map((cell) => {
-          for (const br of cell.querySelectorAll('br')) br.replaceWith('<br>');
-          return cell.textContent.replace(/\s+/g, ' ').trim().replace(/(\s*<br>)+$/, '');
+          // line breaks and the edges of paragraphs and other blocks are where the text breaks
+          for (const br of cell.querySelectorAll('br')) br.replaceWith(BREAK);
+          for (const block of cell.querySelectorAll(BLOCKS)) {
+            block.before(BREAK);
+            block.after(BREAK);
+          }
+          const lines = cell.textContent.split(BREAK).map((line) => line.replace(/\s+/g, ' ').trim());
+          return lines.filter(Boolean).join('<br>');
         }),
       );
       return rows.some((row) => row.length) ? rows.filter((row) => row.length) : null;

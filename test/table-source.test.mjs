@@ -145,6 +145,17 @@ test('clipboard text that is a table becomes rows of cells', () => {
   assert.equal(parseCellsText('just a line'), null);
   assert.equal(parseCellsText('a | b'), null);
   assert.equal(parseCellsText('| a | b |\nand text'), null);
-  assert.equal(parseCellsText('| --- | --- |'), null);
   assert.equal(parseCellsText(''), null);
+  // only the row under the header is the delimiter row: dashes further down are data
+  assert.deepEqual(parseCellsText('| a | b |\n| --- | --- |\n| - | - |\n| 1 | 2 |'), [['a', 'b'], ['-', '-'], ['1', '2']]);
+  assert.deepEqual(parseCellsText('| a | b |\n| 1 | 2 |\n| --- | --- |'), [['a', 'b'], ['1', '2'], ['---', '---']]);
+});
+
+test('a quoted spreadsheet cell keeps its line breaks, tabs and quotes', () => {
+  assert.deepEqual(parseCellsText('"first\nsecond"\t42\r\nnext\t7\r\n'), [['first<br>second', '42'], ['next', '7']]);
+  assert.deepEqual(parseCellsText('a\t"say ""hi"""\n"x\ty"\tb'), [['a', 'say "hi"'], ['x\ty', 'b']]);
+  // quotes that do not wrap the whole cell, or never close, are text
+  assert.deepEqual(parseCellsText('"a" b\tc'), [['"a" b', 'c']]);
+  assert.deepEqual(parseCellsText('"open\tc\nd\te'), [['"open', 'c'], ['d', 'e']]);
+  assert.deepEqual(parseCellsText('a\t\n\tb'), [['a', ''], ['', 'b']]);
 });

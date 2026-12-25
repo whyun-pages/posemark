@@ -929,6 +929,32 @@ const cases = [
     },
   },
   {
+    id: 'table-cells-paste-blocks',
+    area: 'table',
+    name: 'Paragraphs and line breaks in a pasted HTML cell stay apart as lines',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      await step(['clickCell', 0, 0]);
+      await t.paste({ text: 'no', html: '<table><tr><td><p>first</p><p>second <b>bold</b></p></td><td><div>one</div>two<br><br></td></tr><tr><td><ul><li>x</li><li>y</li></ul></td><td>plain</td></tr></table>' });
+      return same((await t.state()).doc, 'intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n| first<br>second bold | one<br>two | a2 |\n| x<br>y | plain | b2 |\n| c0 | c1 | c2 |\n\nend');
+    },
+  },
+  {
+    id: 'table-cells-shift-arrow-tall',
+    area: 'table',
+    name: 'Shift+Down and Shift+Up leave a one-line cell that a taller cell beside it has made high',
+    doc: `intro${CARET}\n\n| h0 | h1 |\n| --- | --- |\n| one<br>two<br>three<br>four | a1 |\n| b0 | b1 |\n\nend`,
+    run: async (t) => {
+      await step(['clickCell', 0, 1]);
+      const high = await js(`document.activeElement.getBoundingClientRect().height > 60`);
+      await t.key('Shift+ArrowDown');
+      const down = await t.cells();
+      await step(['clickCell', 0, 1]);
+      await t.key('Shift+ArrowUp');
+      return same([high, down, await t.cells()], [true, ['0,1', '1,1'], ['-1,1', '0,1']]);
+    },
+  },
+  {
     id: 'table-cells-triple',
     area: 'table',
     name: 'A triple click selects the cell itself, which copies as its text',

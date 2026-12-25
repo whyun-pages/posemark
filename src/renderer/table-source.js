@@ -152,18 +152,54 @@ const DELIMITER_ROW = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const PIPE_ROW = /^\s*\|.*\|\s*$/;
 
 /**
+ * Tab-separated text as rows of cells, the way spreadsheets write it: a cell holding a line
+ * break or a tab is in double quotes, with a quote in it doubled. A line break in a cell comes
+ * out as `<br>`.
+ */
+function splitTabbed(text) {
+  const rows = [[]];
+  let i = 0;
+  for (;;) {
+    let cell = '';
+    if (text[i] === '"') {
+      let j = i + 1;
+      let quoted = '';
+      let closed = false;
+      while (j < text.length && !closed) {
+        if (text[j] !== '"') quoted += text[j++];
+        else if (text[j + 1] === '"') {
+          quoted += '"';
+          j += 2;
+        } else {
+          closed = true;
+          j++;
+        }
+      }
+      // quotes that do not wrap the whole cell are just text
+      if (closed && (j >= text.length || text[j] === '\t' || text[j] === '\n')) {
+        cell = quoted.trim().replace(/\s*\n\s*/g, '<br>');
+        i = j;
+      }
+    }
+    while (i < text.length && text[i] !== '\t' && text[i] !== '\n') cell += text[i++];
+    rows[rows.length - 1].push(cell.trim());
+    if (i >= text.length) return rows;
+    if (text[i] === '\n') rows.push([]);
+    i++;
+  }
+}
+
+/**
  * Text from the clipboard as rows of cells, when it is a table: lines of tab-separated cells, as
  * spreadsheets copy them, or the rows of a Markdown table. Null for any other text.
  */
 export function parseCellsText(text) {
-  const lines = String(text || '').replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n');
-  if (lines.some((line) => line.includes('\t'))) {
-    return lines.map((line) => line.split('\t').map((cell) => cell.trim()));
-  }
-  const rows = lines.filter((line) => line.trim());
+  const source = String(text || '').replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  if (source.includes('\t')) return splitTabbed(source);
+  const rows = source.split('\n').filter((line) => line.trim());
   if (!rows.length || !rows.every((line) => PIPE_ROW.test(line) && line.trim().length > 1)) return null;
-  const cells = rows.filter((line) => !DELIMITER_ROW.test(line)).map(splitTableRow);
-  return cells.length ? cells : null;
+  // the delimiter row is the one under the header; a row of dashes further down is data
+  return rows.filter((line, n) => n !== 1 || !DELIMITER_ROW.test(line)).map(splitTableRow);
 }
 
 /**
