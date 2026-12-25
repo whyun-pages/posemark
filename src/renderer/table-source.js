@@ -122,19 +122,84 @@ export function clearCells(model, rect) {
 }
 
 /**
- * Writes `cells` (rows of cell texts) over the table with their top left corner at `at`. What
- * reaches past the last row or column is dropped. Returns the rectangle written, null for none.
+ * Writes `cells` (rows of cell texts) over the table with their top left corner at `at`. The
+ * table gets the rows and columns it lacks for them. With `fill`, a rectangle of selected cells,
+ * the block starts at its corner and is repeated until it covers the rectangle. Returns the
+ * rectangle written, null for none.
  */
-export function pasteCells(model, at, cells) {
+export function pasteCells(model, at, cells, fill = null) {
   const rows = Array.isArray(cells) ? cells.filter(Array.isArray) : [];
-  const height = Math.min(rows.length, model.rows.length - at.r);
-  const width = Math.min(Math.max(0, ...rows.map((row) => row.length)), model.header.length - at.c);
-  if (height <= 0 || width <= 0 || at.r < -1 || at.c < 0) return null;
-  for (let i = 0; i < height; i++) {
-    const row = rowOf(model, at.r + i);
-    for (let j = 0; j < width; j++) row[at.c + j] = String(rows[i][j] ?? '');
+  const start = fill ? { r: fill.top, c: fill.left } : at;
+  const tall = rows.length;
+  const wide = Math.max(0, ...rows.map((row) => row.length));
+  if (!tall || !wide || start.r < -1 || start.c < 0) return null;
+  const height = Math.max(tall, fill ? fill.bottom - fill.top + 1 : 0);
+  const width = Math.max(wide, fill ? fill.right - fill.left + 1 : 0);
+  while (model.header.length < start.c + width) {
+    model.header.push('');
+    model.aligns.push('');
+    for (const row of model.rows) row.push('');
   }
-  return { top: at.r, bottom: at.r + height - 1, left: at.c, right: at.c + width - 1 };
+  while (model.rows.length < start.r + height) model.rows.push(new Array(model.header.length).fill(''));
+  for (let i = 0; i < height; i++) {
+    const row = rowOf(model, start.r + i);
+    for (let j = 0; j < width; j++) row[start.c + j] = String(rows[i % tall][j % wide] ?? '');
+  }
+  return { top: start.r, bottom: start.r + height - 1, left: start.c, right: start.c + width - 1 };
+}
+
+const DELIMITER_ROW = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const PIPE_ROW = /^\s*\|.*\|\s*$/;
+
+/**
+ * Tab-separated text as rows of cells, the way spreadsheets write it: a cell holding a line
+ * break or a tab is in double quotes, with a quote in it doubled. A line break in a cell comes
+ * out as `<br>`.
+ */
+function splitTabbed(text) {
+  const rows = [[]];
+  let i = 0;
+  for (;;) {
+    let cell = '';
+    if (text[i] === '"') {
+      let j = i + 1;
+      let quoted = '';
+      let closed = false;
+      while (j < text.length && !closed) {
+        if (text[j] !== '"') quoted += text[j++];
+        else if (text[j + 1] === '"') {
+          quoted += '"';
+          j += 2;
+        } else {
+          closed = true;
+          j++;
+        }
+      }
+      // quotes that do not wrap the whole cell are just text
+      if (closed && (j >= text.length || text[j] === '\t' || text[j] === '\n')) {
+        cell = quoted.trim().replace(/\s*\n\s*/g, '<br>');
+        i = j;
+      }
+    }
+    while (i < text.length && text[i] !== '\t' && text[i] !== '\n') cell += text[i++];
+    rows[rows.length - 1].push(cell.trim());
+    if (i >= text.length) return rows;
+    if (text[i] === '\n') rows.push([]);
+    i++;
+  }
+}
+
+/**
+ * Text from the clipboard as rows of cells, when it is a table: lines of tab-separated cells, as
+ * spreadsheets copy them, or the rows of a Markdown table. Null for any other text.
+ */
+export function parseCellsText(text) {
+  const source = String(text || '').replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  if (source.includes('\t')) return splitTabbed(source);
+  const rows = source.split('\n').filter((line) => line.trim());
+  if (!rows.length || !rows.every((line) => PIPE_ROW.test(line) && line.trim().length > 1)) return null;
+  // the delimiter row is the one under the header; a row of dashes further down is data
+  return rows.filter((line, n) => n !== 1 || !DELIMITER_ROW.test(line)).map(splitTableRow);
 }
 
 /**

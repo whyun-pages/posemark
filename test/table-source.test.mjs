@@ -11,6 +11,7 @@ import {
   serializeCells,
   clearCells,
   pasteCells,
+  parseCellsText,
 } from '../src/renderer/table-source.js';
 
 // The cell holding `needle` in `source`, with the text its start/end offsets cover.
@@ -99,15 +100,15 @@ test('clearing a rectangle empties its cells only', () => {
   assert.equal(clearCells(model, { top: -1, bottom: 0, left: 1, right: 1 }), false);
 });
 
-test('pasted cells overwrite from their corner and stop at the table edge', () => {
+test('pasted cells overwrite from their corner, and the table grows to hold them', () => {
   const source = '| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |';
   let model = parseTable(source);
   assert.deepEqual(pasteCells(model, { r: 0, c: 1 }, [['x', 'y'], ['z']]), { top: 0, bottom: 1, left: 1, right: 2 });
   assert.equal(serializeTable(model), '| a | b | c |\n| --- | --- | --- |\n| 1 | x | y |\n| 4 | z |  |');
-  // too wide and too tall: the table does not grow
+  // too wide and too tall: the table grows by a column and a row
   model = parseTable(source);
-  assert.deepEqual(pasteCells(model, { r: 1, c: 2 }, [['x', 'y'], ['z', 'w']]), { top: 1, bottom: 1, left: 2, right: 2 });
-  assert.equal(serializeTable(model), '| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | x |');
+  assert.deepEqual(pasteCells(model, { r: 1, c: 2 }, [['x', 'y'], ['z', 'w']]), { top: 1, bottom: 2, left: 2, right: 3 });
+  assert.equal(serializeTable(model), '| a | b | c |  |\n| --- | --- | --- | --- |\n| 1 | 2 | 3 |  |\n| 4 | 5 | x | y |\n|  |  | z | w |');
   // into the header
   model = parseTable(source);
   assert.deepEqual(pasteCells(model, { r: -1, c: 0 }, [['h'], ['i']]), { top: -1, bottom: 0, left: 0, right: 0 });
@@ -116,4 +117,45 @@ test('pasted cells overwrite from their corner and stop at the table edge', () =
   assert.equal(pasteCells(model, { r: 0, c: 0 }, []), null);
   assert.equal(pasteCells(model, { r: 0, c: 0 }, 'nope'), null);
   assert.equal(serializeTable(model), source);
+});
+
+test('a block pasted on a larger selection is repeated to fill it', () => {
+  const source = '| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n| 7 | 8 | 9 |';
+  let model = parseTable(source);
+  // one cell over a rectangle
+  assert.deepEqual(pasteCells(model, null, [['x']], { top: 0, bottom: 1, left: 1, right: 2 }), { top: 0, bottom: 1, left: 1, right: 2 });
+  assert.equal(serializeTable(model), '| a | b | c |\n| --- | --- | --- |\n| 1 | x | x |\n| 4 | x | x |\n| 7 | 8 | 9 |');
+  // two cells side by side, down three rows and on into a third column
+  model = parseTable(source);
+  assert.deepEqual(pasteCells(model, null, [['x', 'y']], { top: 0, bottom: 2, left: 0, right: 2 }), { top: 0, bottom: 2, left: 0, right: 2 });
+  assert.equal(serializeTable(model), '| a | b | c |\n| --- | --- | --- |\n| x | y | x |\n| x | y | x |\n| x | y | x |');
+  // a block larger than the selection goes in whole, from the selection's corner
+  model = parseTable(source);
+  assert.deepEqual(pasteCells(model, null, [['x', 'y'], ['z', 'w']], { top: 2, bottom: 2, left: 1, right: 1 }), { top: 2, bottom: 3, left: 1, right: 2 });
+  assert.equal(serializeTable(model), '| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n| 7 | x | y |\n|  | z | w |');
+});
+
+test('clipboard text that is a table becomes rows of cells', () => {
+  // a spreadsheet: tabs between cells, a line break after the last row
+  assert.deepEqual(parseCellsText('a\tb\r\n1\t2\r\n'), [['a', 'b'], ['1', '2']]);
+  assert.deepEqual(parseCellsText('a\t\tc\n\t2'), [['a', '', 'c'], ['', '2']]);
+  // Markdown rows; the delimiter row is not a row of cells
+  assert.deepEqual(parseCellsText('| a | b\\|c |\n| --- | :-: |\n| 1 | 2 |'), [['a', 'b|c'], ['1', '2']]);
+  assert.deepEqual(parseCellsText('| a | b |'), [['a', 'b']]);
+  assert.equal(parseCellsText('just a line'), null);
+  assert.equal(parseCellsText('a | b'), null);
+  assert.equal(parseCellsText('| a | b |\nand text'), null);
+  assert.equal(parseCellsText(''), null);
+  // only the row under the header is the delimiter row: dashes further down are data
+  assert.deepEqual(parseCellsText('| a | b |\n| --- | --- |\n| - | - |\n| 1 | 2 |'), [['a', 'b'], ['-', '-'], ['1', '2']]);
+  assert.deepEqual(parseCellsText('| a | b |\n| 1 | 2 |\n| --- | --- |'), [['a', 'b'], ['1', '2'], ['---', '---']]);
+});
+
+test('a quoted spreadsheet cell keeps its line breaks, tabs and quotes', () => {
+  assert.deepEqual(parseCellsText('"first\nsecond"\t42\r\nnext\t7\r\n'), [['first<br>second', '42'], ['next', '7']]);
+  assert.deepEqual(parseCellsText('a\t"say ""hi"""\n"x\ty"\tb'), [['a', 'say "hi"'], ['x\ty', 'b']]);
+  // quotes that do not wrap the whole cell, or never close, are text
+  assert.deepEqual(parseCellsText('"a" b\tc'), [['"a" b', 'c']]);
+  assert.deepEqual(parseCellsText('"open\tc\nd\te'), [['"open', 'c'], ['d', 'e']]);
+  assert.deepEqual(parseCellsText('a\t\n\tb'), [['a', ''], ['', 'b']]);
 });

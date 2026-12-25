@@ -750,7 +750,7 @@ const cases = [
   {
     id: 'table-cells-copy-paste',
     area: 'table',
-    name: 'Copied cells are Markdown rows and an HTML table, and paste over cells up to the table edge',
+    name: 'Copied cells are Markdown rows and an HTML table; pasted, they add the rows and columns they lack',
     doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
     run: async (t) => {
       clipboard.clear();
@@ -764,23 +764,30 @@ const cases = [
         return dt.getData('text/html');
       })()`);
       const text = (await clipboard.readText()).replace(/\r\n/g, '\n');
-      // into the cell being edited: the block starts there and loses what does not fit
+      // into the cell being edited: the block starts there, and the table grows for it
       await step(['clickCell', 2, 2]);
       win.webContents.paste();
       await sleep(250);
       const edge = [(await t.state()).doc, await t.cells()];
+      // one Undo takes the pasted cells and the row and column added for them away again
+      await t.key('Ctrl+Z');
+      await sleep(200);
+      const undone = (await t.state()).doc;
+      await t.key('Ctrl+Y');
+      await sleep(200);
       // onto a selection: from its top left corner
       await t.dragCells([1, 1], [1, 2]);
       win.webContents.paste();
       await sleep(250);
       return same(
-        [text, html, ...edge, (await t.state()).doc, await t.cells()],
+        [text, html, ...edge, undone, (await t.state()).doc, await t.cells()],
         [
           '| a0 | a1 |\n| b0 | b1 |',
           '<table><tbody><tr><td>a0</td><td>a1</td></tr><tr><td>b0</td><td>b1</td></tr></tbody></table>',
-          'intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n| a0 | a1 | a2 |\n| b0 | b1 | b2 |\n| c0 | c1 | a0 |\n\nend',
-          ['2,2'],
-          'intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n| a0 | a1 | a2 |\n| b0 | a0 | a1 |\n| c0 | b0 | b1 |\n\nend',
+          'intro\n\n| h0 | h1 | h2 |  |\n| --- | --- | --- | --- |\n| a0 | a1 | a2 |  |\n| b0 | b1 | b2 |  |\n| c0 | c1 | a0 | a1 |\n|  |  | b0 | b1 |\n\nend',
+          ['2,2', '2,3', '3,2', '3,3'],
+          'intro\n\n' + CELLS_DOC + '\n\nend',
+          'intro\n\n| h0 | h1 | h2 |  |\n| --- | --- | --- | --- |\n| a0 | a1 | a2 |  |\n| b0 | a0 | a1 |  |\n| c0 | b0 | b1 | a1 |\n|  |  | b0 | b1 |\n\nend',
           ['1,1', '1,2', '2,1', '2,2'],
         ],
       );
@@ -851,6 +858,203 @@ const cases = [
         [kept, labels.length, (await t.state()).doc],
         [['1,0', '1,1', '2,0', '2,1'], 3, 'intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n| a0 | a1 | a2 |\n|  |  | b2 |\n|  |  | c2 |\n\nend'],
       );
+    },
+  },
+  {
+    id: 'table-cells-paste-fill',
+    area: 'table',
+    name: 'Text pasted on selected cells fills them all; copied cells are repeated over a larger selection',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    fresh: true,
+    run: async (t) => {
+      await step(['clickCell', 0, 0]);
+      await t.dragCells([0, 0], [1, 1]);
+      await t.paste({ text: 'x' });
+      const filled = [(await t.state()).doc, await t.cells()];
+      await t.key('Ctrl+Z');
+      await sleep(200);
+      const undone = (await t.state()).doc;
+      // the two cells of a row, copied and pasted over three rows of three
+      await t.dragCells([0, 0], [0, 1]);
+      await t.key('Ctrl+C');
+      await sleep(150);
+      await t.dragCells([0, 0], [2, 2]);
+      win.webContents.paste();
+      await sleep(250);
+      return same(
+        [...filled, undone, (await t.state()).doc],
+        [
+          'intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n| x | x | a2 |\n| x | x | b2 |\n| c0 | c1 | c2 |\n\nend',
+          ['0,0', '0,1', '1,0', '1,1'],
+          'intro\n\n' + CELLS_DOC + '\n\nend',
+          'intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n| a0 | a1 | a0 |\n| a0 | a1 | a0 |\n| a0 | a1 | a0 |\n\nend',
+        ],
+      );
+    },
+  },
+  {
+    id: 'table-cells-paste-sheet',
+    area: 'table',
+    name: 'A table from a spreadsheet, a web page or Markdown source pastes cell by cell; one cell stays text',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      // tab-separated text, into the cell being edited
+      await step(['clickCell', 1, 1]);
+      await t.paste({ text: 'x\ty\r\n1\t2\r\n' });
+      const tabs = [(await t.state()).doc, await t.cells()];
+      // an HTML table wins over the text beside it, and brings a row along
+      await step(['clickCell', 2, 0]);
+      await t.paste({ text: 'no', html: '<table><tr><th>p</th><td>q<br>r</td></tr><tr><td>s</td><td> t|u </td></tr></table>' });
+      const web = (await t.state()).doc;
+      // Markdown rows
+      await step(['clickCell', 0, 0]);
+      await t.paste({ text: '| m | n |\n| --- | --- |\n| o | p |' });
+      const md = (await t.state()).doc;
+      // a single cell from a spreadsheet goes in at the caret, like any text
+      await step(['clickCell', 0, 2]);
+      await t.key('End');
+      await t.paste({ text: 'Z', html: '<table><tr><td>Z</td></tr></table>' });
+      await sleep(250);
+      return same(
+        [...tabs, web, md, (await t.state()).doc, await t.cells()],
+        [
+          'intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n| a0 | a1 | a2 |\n| b0 | x | y |\n| c0 | 1 | 2 |\n\nend',
+          ['1,1', '1,2', '2,1', '2,2'],
+          'intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n| a0 | a1 | a2 |\n| b0 | x | y |\n| p | q<br>r | 2 |\n| s | t\\|u |  |\n\nend',
+          'intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n| m | n | a2 |\n| o | p | y |\n| p | q<br>r | 2 |\n| s | t\\|u |  |\n\nend',
+          'intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n| m | n | a2Z |\n| o | p | y |\n| p | q<br>r | 2 |\n| s | t\\|u |  |\n\nend',
+          [],
+        ],
+      );
+    },
+  },
+  {
+    id: 'table-cells-paste-blocks',
+    area: 'table',
+    name: 'Paragraphs and line breaks in a pasted HTML cell stay apart as lines',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      await step(['clickCell', 0, 0]);
+      await t.paste({ text: 'no', html: '<table><tr><td><p>first</p><p>second <b>bold</b></p></td><td><div>one</div>two<br><br></td></tr><tr><td><ul><li>x</li><li>y</li></ul></td><td>plain</td></tr></table>' });
+      return same((await t.state()).doc, 'intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n| first<br>second bold | one<br>two | a2 |\n| x<br>y | plain | b2 |\n| c0 | c1 | c2 |\n\nend');
+    },
+  },
+  {
+    id: 'table-cells-shift-arrow-tall',
+    area: 'table',
+    name: 'Shift+Down and Shift+Up leave a one-line cell that a taller cell beside it has made high',
+    doc: `intro${CARET}\n\n| h0 | h1 |\n| --- | --- |\n| one<br>two<br>three<br>four | a1 |\n| b0 | b1 |\n\nend`,
+    run: async (t) => {
+      await step(['clickCell', 0, 1]);
+      const high = await js(`document.activeElement.getBoundingClientRect().height > 60`);
+      await t.key('Shift+ArrowDown');
+      const down = await t.cells();
+      await step(['clickCell', 0, 1]);
+      await t.key('Shift+ArrowUp');
+      return same([high, down, await t.cells()], [true, ['0,1', '1,1'], ['-1,1', '0,1']]);
+    },
+  },
+  {
+    id: 'table-cells-triple',
+    area: 'table',
+    name: 'A triple click selects the cell itself, which copies as its text',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      clipboard.clear();
+      await step(['clickCell', 0, 0]);
+      const at = await t.cellCentre([1, 1]);
+      await t.click(at.x, at.y, 3);
+      const picked = [await t.cells(), (await t.cell())[0]];
+      await t.key('Ctrl+C');
+      await sleep(150);
+      const text = await clipboard.readText();
+      await t.key('Delete');
+      await sleep(150);
+      return same(
+        [...picked, text, (await t.state()).doc],
+        [['1,1'], 'md-block md-table md-table-edit md-cells-selected', 'b1', 'intro\n\n| h0 | h1 | h2 |\n| --- | --- | --- |\n| a0 | a1 | a2 |\n| b0 |  | b2 |\n| c0 | c1 | c2 |\n\nend'],
+      );
+    },
+  },
+  {
+    id: 'table-cells-shift-arrow',
+    area: 'table',
+    name: 'Shift+arrow selects text inside a cell and, at the end of it, goes on to the next cell',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      const doc = (await t.state()).doc;
+      await step(['clickCell', 1, 1]);
+      await t.key('End');
+      await t.key('Shift+ArrowLeft');
+      const inside = [await t.cells(), await t.cell()];
+      await t.key('ArrowRight');
+      await t.key('Shift+ArrowRight');
+      const right = await t.cells();
+      await t.key('Shift+ArrowDown');
+      const down = await t.cells();
+      // upwards from a caret: the cell has one line, so there is no line above to go to
+      await step(['clickCell', 0, 2]);
+      await t.key('Shift+ArrowUp');
+      const up = await t.cells();
+      // at the last column there is no next cell
+      await step(['clickCell', 2, 2]);
+      await t.key('End');
+      await t.key('Shift+ArrowRight');
+      return same(
+        [...inside, right, down, up, await t.cells(), (await t.cell())[0], (await t.state()).doc === doc],
+        [[], ['1,1', '1'], ['1,1', '1,2'], ['1,1', '1,2', '2,1', '2,2'], ['-1,2', '0,2'], [], '2,2', true],
+      );
+    },
+  },
+  {
+    id: 'table-cells-autoscroll',
+    area: 'table',
+    name: 'Held at the bottom edge, a drag over cells scrolls on and takes the rows that come into view',
+    doc: `intro${CARET}\n\n| n | v |\n| --- | --- |\n${Array.from({ length: 80 }, (_, i) => `| r${i} | v${i} |`).join('\n')}\n\nend`,
+    run: async (t) => {
+      await step(['clickCell', 0, 0]);
+      const send = async (type, at, extra = {}) => {
+        win.webContents.sendInputEvent({ type, x: Math.round(at.x), y: Math.round(at.y), ...extra });
+        await sleep(60);
+      };
+      const held = { modifiers: ['leftButtonDown'], button: 'left' };
+      const a = await t.cellCentre([0, 0]);
+      const b = await t.cellCentre([1, 1]);
+      const edge = await js(`(() => {
+        const port = window.__ink.view().scrollDOM.getBoundingClientRect();
+        return { y: port.bottom - 6, top: window.__ink.view().scrollDOM.scrollTop };
+      })()`);
+      await send('mouseDown', a, { button: 'left', clickCount: 1 });
+      await send('mouseMove', b, held);
+      const before = (await t.cells()).length;
+      await send('mouseMove', { x: b.x, y: edge.y }, held);
+      const reached = (await t.cells()).length;
+      await sleep(900); // the mouse does not move: the table scrolls under it
+      await send('mouseUp', { x: b.x, y: edge.y }, { button: 'left', clickCount: 1 });
+      await sleep(150);
+      const after = await js('window.__ink.view().scrollDOM.scrollTop');
+      const cells = await t.cells();
+      return same(
+        [before, reached > before, after > edge.top + 100, cells.length > reached + 8, cells[0], (await t.cell())[0].includes('md-cells-selected')],
+        [4, true, true, true, '0,0', true],
+      );
+    },
+  },
+  {
+    id: 'table-cells-click-away',
+    area: 'table',
+    name: 'A click outside the table ends the selection of cells without an error',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      await js(`(() => {
+        window.__tableErrors = [];
+        window.addEventListener('error', (e) => window.__tableErrors.push(e.message));
+      })()`);
+      await step(['clickCell', 0, 0]);
+      await t.dragCells([0, 0], [1, 1]);
+      const picked = (await t.cells()).length;
+      await step(['clickText', 'intro']);
+      return same([picked, await t.cells(), await js('window.__tableErrors')], [4, [], []]);
     },
   },
 

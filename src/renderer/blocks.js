@@ -19,6 +19,7 @@ import {
   serializeCells,
   clearCells,
   pasteCells,
+  parseCellsText,
 } from './table-source.js';
 import { createBlockHeader, createDiagramHeader, languageLabel, openImageViewer } from './block-header.js';
 
@@ -700,6 +701,35 @@ export class EditableTableWidget extends WidgetType {
       return out.replace(/\u00a0/g, ' ');
     };
 
+    const ARROWS = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+
+    // Whether the moving end of the text selection in a cell has nowhere to go that way: no
+    // text before or after it, or no line above or below.
+    const atEdge = (cell, key) => {
+      const dom = window.getSelection();
+      if (!dom || !dom.focusNode || !cell.contains(dom.focusNode)) return false;
+      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        const rest = document.createRange();
+        rest.selectNodeContents(cell);
+        if (key === 'ArrowLeft') rest.setEnd(dom.focusNode, dom.focusOffset);
+        else rest.setStart(dom.focusNode, dom.focusOffset);
+        const left = rest.cloneContents();
+        return !left.textContent && !left.querySelector('br');
+      }
+      const caret = document.createRange();
+      caret.setStart(dom.focusNode, dom.focusOffset);
+      const at = caret.getClientRects()[0];
+      if (!at) return true; // an empty cell
+      // Against the lines of the cell's own text: a taller cell beside it makes the cell itself
+      // higher than they are.
+      const all = document.createRange();
+      all.selectNodeContents(cell);
+      const lines = [...all.getClientRects()];
+      if (!lines.length) return true;
+      if (key === 'ArrowUp') return at.top - Math.min(...lines.map((line) => line.top)) < at.height * 0.6;
+      return Math.max(...lines.map((line) => line.bottom)) - at.bottom < at.height * 0.6;
+    };
+
     function makeCell(r, c, header) {
       const cell = document.createElement(header ? 'th' : 'td');
       cell.dataset.r = String(r);
@@ -727,6 +757,11 @@ export class EditableTableWidget extends WidgetType {
             select(start, { r, c });
             return;
           }
+        }
+        if (e.button === 0 && e.detail === 3 && !e.shiftKey) {
+          e.preventDefault(); // the third click takes the cell itself, not the text in it
+          select({ r, c }, { r, c });
+          return;
         }
         // A drag that stays in this cell selects text; once it reaches another cell, cells.
         if (e.button === 0 && !e.shiftKey) {
@@ -812,6 +847,13 @@ export class EditableTableWidget extends WidgetType {
           e.preventDefault();
           e.stopPropagation();
           exitTable(false);
+        } else if (e.shiftKey && !mod && !e.altKey && ARROWS[e.key] && atEdge(cell, e.key)) {
+          // Shift+arrow with nowhere left to go in the text reaches on to the next cell
+          const to = { r: r + ARROWS[e.key][0], c: c + ARROWS[e.key][1] };
+          if (to.r < -1 || to.r >= model.rows.length || to.c < 0 || to.c >= colsOf()) return;
+          e.preventDefault();
+          commit();
+          select({ r, c }, to);
         } else if (mod && (e.key === 'z' || e.key === 'Z')) {
           e.preventDefault();
           e.stopPropagation();
@@ -951,15 +993,16 @@ export class EditableTableWidget extends WidgetType {
     // What Delete and Cut do to the selection: rows go, cells are emptied.
     const erase = (userEvent) => (sel.rows ? deleteRows() : eraseCells(userEvent));
 
+    const cellHtml = (raw) => {
+      try {
+        return mdit.renderInline(raw.trim(), { docPath: ctx.docPath });
+      } catch {
+        return mdit.utils.escapeHtml(raw);
+      }
+    };
+
     const tableHtml = (cells, withHeader) => {
-      const html = (raw) => {
-        try {
-          return mdit.renderInline(raw.trim(), { docPath: ctx.docPath });
-        } catch {
-          return mdit.utils.escapeHtml(raw);
-        }
-      };
-      const line = (row, tag) => '<tr>' + row.map((raw) => `<${tag}>${html(raw)}</${tag}>`).join('') + '</tr>';
+      const line = (row, tag) => '<tr>' + row.map((raw) => `<${tag}>${cellHtml(raw)}</${tag}>`).join('') + '</tr>';
       const head = withHeader ? `<thead>${line(cells[0], 'th')}</thead>` : '';
       const body = cells.slice(withHeader ? 1 : 0).map((row) => line(row, 'td')).join('');
       return `<table>${head}${body ? `<tbody>${body}</tbody>` : ''}</table>`;
@@ -977,8 +1020,10 @@ export class EditableTableWidget extends WidgetType {
     function copyCells(data) {
       const box = rect();
       const cells = cellsIn(model, box);
-      data.setData('text/plain', serializeCells(model, box));
-      data.setData('text/html', tableHtml(cells, box.top < 0));
+      // one cell alone is its text, not a table of one cell
+      const one = cells.length === 1 && cells[0].length === 1;
+      data.setData('text/plain', one ? cells[0][0] : serializeCells(model, box));
+      data.setData('text/html', one ? cellHtml(cells[0][0]) : tableHtml(cells, box.top < 0));
       data.setData(CELLS_MIME, JSON.stringify(cells));
     }
 
@@ -1003,23 +1048,59 @@ export class EditableTableWidget extends WidgetType {
       return true;
     }
 
-    // A block of cells copied from a grid goes over the cells from `at` on, as far as the table
-    // reaches, and is left selected.
-    function pasteBlock(e, at) {
-      let cells = null;
+    // The table in copied HTML, as rows of cell texts: what spreadsheets and web pages copy.
+    const BREAK = '\u0001';
+    const BLOCKS = 'p, div, li, h1, h2, h3, h4, h5, h6, blockquote, pre, tr';
+    const htmlCells = (html) => {
+      if (!/<table[\s>]/i.test(html)) return null;
+      const found = new DOMParser().parseFromString(html, 'text/html').querySelector('table');
+      const rows = [...(found ? found.rows : [])].map((row) =>
+        [...row.cells].map((cell) => {
+          // line breaks and the edges of paragraphs and other blocks are where the text breaks
+          for (const br of cell.querySelectorAll('br')) br.replaceWith(BREAK);
+          for (const block of cell.querySelectorAll(BLOCKS)) {
+            block.before(BREAK);
+            block.after(BREAK);
+          }
+          const lines = cell.textContent.split(BREAK).map((line) => line.replace(/\s+/g, ' ').trim());
+          return lines.filter(Boolean).join('<br>');
+        }),
+      );
+      return rows.some((row) => row.length) ? rows.filter((row) => row.length) : null;
+    };
+
+    // The cells the clipboard holds: a block copied from a grid, a table in its HTML, or text
+    // that is a table. Onto selected cells (`over`) any text counts, as one cell; into a cell
+    // being edited a single cell does not, it is text for the caret.
+    function clipboardCells(data, over) {
+      if (!data) return null;
       try {
-        cells = JSON.parse(e.clipboardData?.getData(CELLS_MIME) || 'null');
+        const own = JSON.parse(data.getData(CELLS_MIME) || 'null');
+        if (Array.isArray(own) && own.length) return own;
       } catch {
         /* not ours */
       }
-      if (!Array.isArray(cells) || !cells.length) return false;
+      const text = data.getData('text/plain') || '';
+      const cells = htmlCells(data.getData('text/html') || '') || parseCellsText(text);
+      if (over) return cells || (text.trim() ? [[text.trim().replace(/\s*\n\s*/g, ' ')]] : null);
+      return cells && (cells.length > 1 || cells[0].length > 1) ? cells : null;
+    }
+
+    // A block of cells from the clipboard goes over the cells from `at` on, adding the rows and
+    // columns it needs, and is left selected. With `fill`, the selected cells it is pasted on,
+    // it is repeated to cover them.
+    function pasteBlock(e, at, fill = null) {
+      const cells = clipboardCells(e.clipboardData, !!fill);
+      if (!cells) return false;
       e.preventDefault();
       e.stopPropagation();
       commit();
-      const box = pasteCells(model, at, cells);
+      const size = [model.rows.length, colsOf()];
+      const box = pasteCells(model, at, cells, fill);
       if (!box) return true;
-      redraw(box);
       commit({ annotations: isolateHistory.of('full'), userEvent: 'input.paste' });
+      if (model.rows.length !== size[0] || colsOf() !== size[1]) render();
+      else redraw(box);
       select({ r: box.top, c: box.left }, { r: box.bottom, c: box.right });
       return true;
     }
@@ -1071,7 +1152,7 @@ export class EditableTableWidget extends WidgetType {
       if (!sel || document.activeElement !== wrap) return;
       if (e.type === 'paste') {
         const box = rect();
-        if (!pasteRows(e, box.bottom)) pasteBlock(e, { r: box.top, c: box.left });
+        if (!pasteRows(e, box.bottom)) pasteBlock(e, { r: box.top, c: box.left }, sel.rows ? null : box);
         return;
       }
       e.preventDefault();
@@ -1104,43 +1185,79 @@ export class EditableTableWidget extends WidgetType {
       const under = list.findIndex((row) => y < row.getBoundingClientRect().bottom);
       return list[under < 0 ? list.length - 1 : under];
     };
-    // The cell under the mouse; with `near`, the closest one when the mouse is off the cells.
-    const cellUnder = (e, near) => {
-      let cell = e.target && e.target.closest ? e.target.closest('th,td') : null;
+    // The cell at a point of the window; with `near`, the closest one when no cell is there.
+    const cellAt = ({ x, y }, near) => {
+      const under = document.elementFromPoint(x, y);
+      let cell = under && under.closest ? under.closest('th,td') : null;
       if (cell && !table.contains(cell)) cell = null;
       if (!cell && near) {
-        const cells = [...rowUnder(e.clientY).cells];
-        const under = cells.findIndex((el) => e.clientX < el.getBoundingClientRect().right);
-        cell = cells[under < 0 ? cells.length - 1 : under];
+        const cells = [...rowUnder(y).cells];
+        const before = cells.findIndex((el) => x < el.getBoundingClientRect().right);
+        cell = cells[before < 0 ? cells.length - 1 : before];
       }
       return cell ? { r: Number(cell.dataset.r), c: Number(cell.dataset.c) } : null;
+    };
+    let pointer = null; // where the mouse is, while it drags over rows or cells
+    let scroller = 0;
+    // Takes the selection to the row or cell the drag has reached.
+    const dragTo = (point) => {
+      if (dragging) {
+        if (!sel || !sel.rows) return;
+        const r = rowUnder(point.y).rowIndex - 1;
+        if (r !== sel.head.r) selectRows(sel.anchor.r, r);
+        return;
+      }
+      // Inside the cell the press began in, the browser selects text. Reaching another cell turns
+      // the drag into a selection of cells, and from then on the mouse may also leave the table.
+      const cells = !!sel && !sel.rows;
+      const from = cells ? sel.head : press;
+      const at = cellAt(point, cells);
+      if (!at || (at.r === from.r && at.c === from.c)) return;
+      overCells = true;
+      select(press, at);
+    };
+    // Held near an edge of what is shown of the table, a drag scrolls on to the rows and columns
+    // beyond it: the faster, the further out the mouse is.
+    const EDGE = 32;
+    const edgeScroll = () => {
+      scroller = 0;
+      if (!pointer || !(dragging || overCells)) return;
+      const port = view.scrollDOM.getBoundingClientRect();
+      const box = wrap.getBoundingClientRect();
+      const pace = (past) => Math.min(24, Math.ceil(past / 2));
+      let dy = 0;
+      if (pointer.y < port.top + EDGE && box.top < port.top) dy = -pace(port.top + EDGE - pointer.y);
+      else if (pointer.y > port.bottom - EDGE && box.bottom > port.bottom) dy = pace(pointer.y - port.bottom + EDGE);
+      let dx = 0;
+      const left = Math.max(box.left, port.left);
+      const right = Math.min(box.right, port.right);
+      if (dragging) dx = 0; // whole rows have no left or right
+      else if (pointer.x < left + EDGE) dx = -pace(left + EDGE - pointer.x);
+      else if (pointer.x > right - EDGE) dx = pace(pointer.x - right + EDGE);
+      const was = [view.scrollDOM.scrollTop, wrap.scrollLeft];
+      if (dy) view.scrollDOM.scrollTop += dy;
+      if (dx) wrap.scrollLeft += dx;
+      if (view.scrollDOM.scrollTop === was[0] && wrap.scrollLeft === was[1]) return;
+      dragTo(pointer);
+      scroller = requestAnimationFrame(edgeScroll);
     };
     const onDrag = (e) => {
       if (!dragging && !press) return;
       if (!(e.buttons & 1)) {
         dragging = false;
         press = null;
+        pointer = null;
         return;
       }
-      if (dragging) {
-        if (!sel || !sel.rows) return;
-        const r = rowUnder(e.clientY).rowIndex - 1;
-        if (r !== sel.head.r) selectRows(sel.anchor.r, r);
-        return;
-      }
-      if (composing) return;
-      // Inside the cell the press began in, the browser selects text. Reaching another cell turns
-      // the drag into a selection of cells, and from then on the mouse may also leave the table.
-      const cells = !!sel && !sel.rows;
-      const from = cells ? sel.head : press;
-      const at = cellUnder(e, cells);
-      if (!at || (at.r === from.r && at.c === from.c)) return;
-      overCells = true;
-      select(press, at);
+      if (!dragging && composing) return;
+      pointer = { x: e.clientX, y: e.clientY };
+      dragTo(pointer);
+      if (!scroller) scroller = requestAnimationFrame(edgeScroll);
     };
     const onDragEnd = () => {
       dragging = false;
       press = null;
+      pointer = null;
       if (!overCells) return;
       // The browser ends its own drag selection after this, and may put the focus back into a
       // cell with it; the cells stay selected.
@@ -1254,7 +1371,7 @@ export class EditableTableWidget extends WidgetType {
     const onDocDown = (e) => {
       if (menu.contains(e.target)) return;
       closeMenu();
-      if (!wrap.contains(e.target)) clearRows();
+      if (!wrap.contains(e.target)) clearSel();
     };
     const onKeyDown = (e) => {
       if (e.key === 'Escape') closeMenu();
@@ -1266,6 +1383,8 @@ export class EditableTableWidget extends WidgetType {
     const clipboardEvents = ['copy', 'cut', 'paste', 'beforecut'];
     for (const type of clipboardEvents) document.addEventListener(type, onClipboard, true);
     state.cleanup = () => {
+      pointer = null;
+      if (scroller) cancelAnimationFrame(scroller);
       document.removeEventListener('mousemove', onDrag, true);
       document.removeEventListener('mouseup', onDragEnd, true);
       for (const type of clipboardEvents) document.removeEventListener(type, onClipboard, true);
