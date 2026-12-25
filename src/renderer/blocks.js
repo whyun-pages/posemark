@@ -1254,7 +1254,7 @@ export class EditableTableWidget extends WidgetType {
     const onDocDown = (e) => {
       if (menu.contains(e.target)) return;
       closeMenu();
-      if (!wrap.contains(e.target)) clearRows();
+      if (!wrap.contains(e.target)) clearSel();
     };
     const onKeyDown = (e) => {
       if (e.key === 'Escape') closeMenu();
