@@ -154,7 +154,15 @@ Right-click anything in the file tree for new file / new folder / rename / trash
   (or hit the `⋮` at the end of the hint line) for rows/columns: insert row above/below, delete row,
   insert column left/right, delete column, and left/center/right alignment — each one rewrites the
   Markdown, delimiter row included. Hover a row for its handle: click it to select the row, drag or
-  `Shift`+click for more, then copy, cut or `Delete` them; rows cut or copied paste back as rows. Cells show their inline Markdown rendered (`**bold**`, `` `code` ``,
+  `Shift`+click for more, then copy, cut or `Delete` them; rows cut or copied paste back as rows.
+  **Drag from one cell to another to select the block of cells between them** (a drag that stays inside
+  one cell still selects text); `Shift`+click or `Shift`+arrows extend the block, a triple click takes
+  a single cell, and a drag held at the edge of the table scrolls on. `Delete` empties the selected
+  cells, copy and cut put them on the clipboard as Markdown rows and an HTML table, and the
+  right-click menu inside the block has Copy, Cut and Clear cells. **Pasting works cell by cell**:
+  cells copied here, a table from a spreadsheet or a web page, tab-separated text or Markdown table
+  rows go in from the caret's cell (or the top left of the selection), the table grows by the rows
+  and columns they need, and a block smaller than the selection is repeated to fill it. Cells show their inline Markdown rendered (`**bold**`, `` `code` ``,
   `$x^2$`, `==mark==`) while you are not typing in them, and the raw source the moment a cell takes
   focus.
 - Inline `$…$` and block `$$…$$` math via KaTeX — a `$$` block opens as a **math field**: the TeX in a
