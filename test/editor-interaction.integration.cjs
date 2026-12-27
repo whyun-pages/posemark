@@ -1063,6 +1063,35 @@ const cases = [
     },
   },
   {
+    id: 'table-arrow-keys-lines',
+    area: 'table',
+    name: 'Arrows enter a cell of several lines at the near end and walk through its lines',
+    doc: `intro${CARET}\n\n| h0 | h1 |\n| --- | --- |\n| a0 | a1 |\n| ${Array(70).fill('word').join(' ')} | b1 |\n| c0 | c1 |\n\nend`,
+    run: async (t) => {
+      // where the caret is: the cell, and whether it is at the start or the end of its text
+      const at = () => js(`(() => {
+        const el = document.activeElement;
+        const s = getSelection();
+        const before = document.createRange();
+        before.selectNodeContents(el);
+        before.setEnd(s.focusNode, s.focusOffset);
+        const n = before.toString().length;
+        return el.dataset.r + ',' + el.dataset.c + (n === 0 ? ' start' : n === el.textContent.length ? ' end' : ' inside');
+      })()`);
+      await step(['clickCell', 0, 0]);
+      const lines = await js(`document.querySelector('.cm-content td[data-r="1"][data-c="0"]').getBoundingClientRect().height > 60`);
+      await t.key('ArrowDown');
+      const entered = await at();
+      await t.key('ArrowDown');
+      const second = await at();
+      await step(['clickCell', 2, 0]);
+      await t.key('ArrowUp');
+      const fromBelow = await at();
+      await t.key('ArrowUp');
+      return same([lines, entered, second, fromBelow, await at()], [true, '1,0 start', '1,0 inside', '1,0 end', '1,0 inside']);
+    },
+  },
+  {
     id: 'table-cells-triple',
     area: 'table',
     name: 'A triple click selects the cell itself, which copies as its text',

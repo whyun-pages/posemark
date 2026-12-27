@@ -716,16 +716,22 @@ export class EditableTableWidget extends WidgetType {
         const left = rest.cloneContents();
         return !left.textContent && !left.querySelector('br');
       }
-      const caret = document.createRange();
-      caret.setStart(dom.focusNode, dom.focusOffset);
-      const at = caret.getClientRects()[0];
-      if (!at) return true; // an empty cell
       // Against the lines of the cell's own text: a taller cell beside it makes the cell itself
       // higher than they are.
       const all = document.createRange();
       all.selectNodeContents(cell);
       const lines = [...all.getClientRects()];
-      if (!lines.length) return true;
+      if (!lines.length) return true; // an empty cell
+      const caret = document.createRange();
+      caret.setStart(dom.focusNode, dom.focusOffset);
+      let at = caret.getClientRects()[0];
+      if (!at) {
+        // A position between nodes has no box of its own. That is where the caret is put at the
+        // very start or end of a cell: on the first line, or on the last.
+        const before = all.cloneRange();
+        before.setEnd(dom.focusNode, dom.focusOffset);
+        at = before.toString() ? lines[lines.length - 1] : lines[0];
+      }
       if (key === 'ArrowUp') return at.top - Math.min(...lines.map((line) => line.top)) < at.height * 0.6;
       return Math.max(...lines.map((line) => line.bottom)) - at.bottom < at.height * 0.6;
     };
@@ -878,7 +884,13 @@ export class EditableTableWidget extends WidgetType {
           commit();
           if (to.r < -1) exitTable(true);
           else if (to.r >= model.rows.length) exitTable(false);
-          else focusCell(to.r, to.c, e.key !== 'ArrowRight');
+          else {
+            // the caret enters at the side it comes from: at the start when going right or
+            // down, so the lines of a long cell are walked through and not skipped
+            const back = e.key === 'ArrowLeft' || e.key === 'ArrowUp';
+            focusCell(to.r, to.c, back);
+            if (!back) window.getSelection().collapse(document.activeElement, 0);
+          }
         } else if (e.shiftKey && !mod && !e.altKey && ARROWS[e.key] && atEdge(cell, e.key)) {
           // Shift+arrow with nowhere left to go in the text reaches on to the next cell
           const to = { r: r + ARROWS[e.key][0], c: c + ARROWS[e.key][1] };
