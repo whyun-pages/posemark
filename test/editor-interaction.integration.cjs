@@ -955,6 +955,114 @@ const cases = [
     },
   },
   {
+    id: 'table-cells-select-all',
+    area: 'table',
+    name: 'Ctrl+A takes the text of the cell, then every cell of the table; on selected cells, all at once',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      const doc = (await t.state()).doc;
+      await step(['clickCell', 1, 1]);
+      await t.key('Ctrl+A');
+      await sleep(120);
+      const first = [await t.cells(), await t.cell()];
+      await t.key('Ctrl+A');
+      await sleep(120);
+      const second = [(await t.cells()).length, (await t.cell())[0].includes('md-cells-selected')];
+      await t.key('Escape');
+      await t.dragCells([0, 0], [0, 1]);
+      await t.key('Ctrl+A');
+      await sleep(120);
+      const third = (await t.cells()).length;
+      // the selection is the table's, not the document's
+      await t.key('Delete');
+      await sleep(150);
+      return same(
+        [...first, ...second, third, (await t.state()).doc, doc.length > 0],
+        [[], ['1,1', 'b1'], 12, true, 12, 'intro\n\n|  |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n|  |  |  |\n\nend', true],
+      );
+    },
+  },
+  {
+    id: 'table-cells-menu-range',
+    area: 'table',
+    name: 'Delete rows, delete columns and alignment in the menu work on all the selected cells',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    fresh: true,
+    run: async (t) => {
+      const doc = (await t.state()).doc;
+      const menu = async (cell, labels) => {
+        const at = await t.cellCentre(cell);
+        for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: Math.round(at.x), y: Math.round(at.y), button: 'right', clickCount: 1 });
+        await sleep(150);
+        const done = await js(`(() => {
+          const b = [...document.querySelectorAll('.md-tbl-menu:not([hidden]) button')].find((x) => ${JSON.stringify(labels)}.includes(x.textContent));
+          if (!b || b.disabled) return false;
+          b.click();
+          return true;
+        })()`);
+        await sleep(200);
+        return done;
+      };
+      await step(['clickCell', 0, 0]);
+      await t.dragCells([0, 1], [1, 2]);
+      const cols = [await menu([1, 1], ['Delete selected columns', '删除选中的列']), (await t.state()).doc];
+      await t.key('Ctrl+Z');
+      await sleep(200);
+      const undone = (await t.state()).doc === doc;
+      await t.dragCells([0, 0], [1, 1]);
+      const align = [await menu([0, 0], ['Align right', '右对齐']), (await t.state()).doc];
+      await t.dragCells([0, 0], [1, 0]);
+      const rows = [await menu([1, 0], ['Delete selected rows', '删除选中的行']), (await t.state()).doc];
+      // every column is selected: the table has to keep one
+      await t.dragCells([-1, 0], [0, 2]);
+      const all = await menu([0, 1], ['Delete selected columns', '删除选中的列']);
+      return same(
+        [...cols, undone, ...align, ...rows, all],
+        [
+          true,
+          'intro\n\n| h0 |\n| --- |\n| a0 |\n| b0 |\n| c0 |\n\nend',
+          true,
+          true,
+          'intro\n\n| h0 | h1 | h2 |\n| ---: | ---: | --- |\n| a0 | a1 | a2 |\n| b0 | b1 | b2 |\n| c0 | c1 | c2 |\n\nend',
+          true,
+          'intro\n\n| h0 | h1 | h2 |\n| ---: | ---: | --- |\n| c0 | c1 | c2 |\n\nend',
+          false,
+        ],
+      );
+    },
+  },
+  {
+    id: 'table-arrow-keys',
+    area: 'table',
+    name: 'An arrow at the end of a cell\'s text walks on to the next cell, and out of the table above the header',
+    doc: `intro\n\n${CELLS_DOC}\n\nend${CARET}`,
+    run: async (t) => {
+      const doc = (await t.state()).doc;
+      const at = async () => (await t.cell())[0];
+      await step(['clickCell', 0, 0]);
+      await t.key('Home');
+      await t.key('ArrowRight');
+      const inside = await at();
+      await t.key('End');
+      await t.key('ArrowRight');
+      const right = await at();
+      await t.key('ArrowDown');
+      const down = await at();
+      await t.key('Home');
+      await t.key('ArrowLeft');
+      const left = await at();
+      await t.key('Home');
+      await t.key('ArrowLeft');
+      const wrapped = await at();
+      await t.key('ArrowUp');
+      const header = await at();
+      await t.key('ArrowUp');
+      await sleep(200);
+      const st = await t.state();
+      return same([inside, right, down, left, wrapped, header, st.line, st.doc === doc], ['0,0', '0,1', '1,1', '1,0', '0,2', '-1,2', 2, true]);
+    },
+  },
+  {
     id: 'table-cells-triple',
     area: 'table',
     name: 'A triple click selects the cell itself, which copies as its text',
