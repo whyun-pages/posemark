@@ -11,6 +11,7 @@ import {
   serializeCells,
   clearCells,
   pasteCells,
+  insertCols,
   parseCellsText,
 } from '../src/renderer/table-source.js';
 
@@ -98,6 +99,25 @@ test('clearing a rectangle empties its cells only', () => {
   assert.equal(clearCells(model, { top: -1, bottom: 0, left: 1, right: 1 }), true);
   assert.equal(serializeTable(model), '| a |  |\n| --- | --- |\n| 1 |  |\n| 3 | 4 |');
   assert.equal(clearCells(model, { top: -1, bottom: 0, left: 1, right: 1 }), false);
+});
+
+test('whole columns go in before a column, fitted to the rows of the table', () => {
+  const source = '| a | b |\n| --- | :---: |\n| 1 | 2 |\n| 3 | 4 |';
+  let model = parseTable(source);
+  assert.equal(insertCols(model, 1, [['x', 'y'], ['p', 'q'], ['r', 's']], ['right', 'bogus']), 2);
+  assert.equal(serializeTable(model), '| a | x | y | b |\n| --- | ---: | --- | :---: |\n| 1 | p | q | 2 |\n| 3 | r | s | 4 |');
+  // fewer rows than the table leave empty cells, more are left out; at the end is allowed
+  model = parseTable(source);
+  assert.equal(insertCols(model, 2, [['x'], ['p']]), 1);
+  assert.equal(serializeTable(model), '| a | b | x |\n| --- | :---: | --- |\n| 1 | 2 | p |\n| 3 | 4 |  |');
+  model = parseTable(source);
+  assert.equal(insertCols(model, 0, [['x'], ['p'], ['q'], ['gone']]), 1);
+  assert.equal(serializeTable(model), '| x | a | b |\n| --- | --- | :---: |\n| p | 1 | 2 |\n| q | 3 | 4 |');
+  model = parseTable(source);
+  assert.equal(insertCols(model, 3, [['x']]), 0);
+  assert.equal(insertCols(model, 0, []), 0);
+  assert.equal(insertCols(model, 0, 'nope'), 0);
+  assert.equal(serializeTable(model), source);
 });
 
 test('pasted cells overwrite from their corner, and the table grows to hold them', () => {

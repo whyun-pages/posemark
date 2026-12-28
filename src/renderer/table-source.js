@@ -148,6 +148,22 @@ export function pasteCells(model, at, cells, fill = null) {
   return { top: start.r, bottom: start.r + height - 1, left: start.c, right: start.c + width - 1 };
 }
 
+/**
+ * Puts whole columns into the table before column `at`. `cells` are their rows, the header row
+ * first; a table with more rows than they have gets empty cells there, and rows it lacks are
+ * left out. Returns how many columns went in.
+ */
+export function insertCols(model, at, cells, aligns = []) {
+  const rows = Array.isArray(cells) ? cells.filter(Array.isArray) : [];
+  const wide = Math.max(0, ...rows.map((row) => row.length));
+  if (!wide || at < 0 || at > model.header.length) return 0;
+  const line = (i) => Array.from({ length: wide }, (_, j) => String((rows[i] || [])[j] ?? ''));
+  model.header.splice(at, 0, ...line(0));
+  model.aligns.splice(at, 0, ...Array.from({ length: wide }, (_, j) => (['left', 'center', 'right'].includes(aligns[j]) ? aligns[j] : '')));
+  model.rows.forEach((row, i) => row.splice(at, 0, ...line(i + 1)));
+  return wide;
+}
+
 const DELIMITER_ROW = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const PIPE_ROW = /^\s*\|.*\|\s*$/;
 
