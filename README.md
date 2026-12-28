@@ -154,7 +154,8 @@ Right-click anything in the file tree for new file / new folder / rename / trash
   (or hit the `⋮` at the end of the hint line) for rows/columns: insert row above/below, delete row,
   insert column left/right, delete column, and left/center/right alignment — each one rewrites the
   Markdown, delimiter row included. Hover a row for its handle: click it to select the row, drag or
-  `Shift`+click for more, then copy, cut or `Delete` them; rows cut or copied paste back as rows.
+  `Shift`+click for more, then copy, cut or `Delete` them; rows cut or copied paste back as rows. A handle above each column
+  does the same for whole columns, which paste back as columns to the right of the column you are in.
   **Drag from one cell to another to select the block of cells between them** (a drag that stays inside
   one cell still selects text); `Shift`+click or `Shift`+arrows extend the block, a triple click takes
   a single cell, and a drag held at the edge of the table scrolls on. `Delete` empties the selected

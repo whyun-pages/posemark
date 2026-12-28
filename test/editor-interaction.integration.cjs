@@ -651,6 +651,124 @@ const cases = [
     },
   },
 
+  // ---- whole columns
+  {
+    id: 'table-cols-drag-delete',
+    area: 'table',
+    name: 'Dragging the column handle selects columns, Delete removes them, one Undo brings them back',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    fresh: true,
+    run: async (t) => {
+      const doc = (await t.state()).doc;
+      await t.colHandle(1, { to: 2 });
+      const picked = await t.cols();
+      await t.key('Delete');
+      await sleep(150);
+      const after = (await t.state()).doc;
+      await t.key('Ctrl+Z');
+      await sleep(200);
+      return same([picked, after, (await t.state()).doc === doc], [[[1, 2], 8], 'intro\n\n| h0 |\n| --- |\n| a0 |\n| b0 |\n| c0 |\n\nend', true]);
+    },
+  },
+  {
+    id: 'table-cols-shift-keys',
+    area: 'table',
+    name: 'Shift+click extends the columns, arrows move them, Esc goes back to a cell',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      const got = [];
+      await t.colHandle(0);
+      got.push((await t.cols())[0]);
+      await t.colHandle(2, { shift: true });
+      got.push((await t.cols())[0]);
+      await t.key('ArrowLeft');
+      got.push((await t.cols())[0]);
+      await t.key('Shift+ArrowRight');
+      got.push((await t.cols())[0]);
+      await t.key('ArrowDown'); // whole columns have no up or down
+      got.push((await t.cols())[0]);
+      await t.key('Escape');
+      got.push((await t.cols())[0], (await t.cell())[0]);
+      return same(got, [[0], [0, 1, 2], [1], [1, 2], [1, 2], [], '-1,2']);
+    },
+  },
+  {
+    id: 'table-cols-copy-paste',
+    area: 'table',
+    name: 'Copied and cut columns paste back as columns, to the right of the selected column or the cell',
+    doc: `intro${CARET}\n\n| h0 | h1 | h2 |\n| --- | :---: | --- |\n| a0 | a1 | a2 |\n| b0 | b1 | b2 |\n\nend`,
+    run: async (t) => {
+      const table = async () => (await t.state()).doc.split('\n').slice(2, 6);
+      clipboard.clear();
+      await t.colHandle(1);
+      await t.key('Ctrl+C');
+      await sleep(150);
+      const text = (await clipboard.readText()).replace(/\r\n/g, '\n');
+      await t.colHandle(2);
+      win.webContents.paste();
+      await sleep(250);
+      const pasted = [await table(), (await t.cols())[0]];
+      await t.colHandle(0);
+      await t.key('Ctrl+X');
+      await sleep(200);
+      const cut = await table();
+      await step(['clickCell', 0, 1]);
+      win.webContents.paste();
+      await sleep(250);
+      return same(
+        [text, ...pasted, cut, await table(), (await t.cols())[0]],
+        [
+          '| h1 |\n| :---: |\n| a1 |\n| b1 |',
+          ['| h0 | h1 | h2 | h1 |', '| --- | :---: | --- | :---: |', '| a0 | a1 | a2 | a1 |', '| b0 | b1 | b2 | b1 |'],
+          [3],
+          ['| h1 | h2 | h1 |', '| :---: | --- | :---: |', '| a1 | a2 | a1 |', '| b1 | b2 | b1 |'],
+          ['| h1 | h2 | h0 | h1 |', '| :---: | --- | --- | :---: |', '| a1 | a2 | a0 | a1 |', '| b1 | b2 | b0 | b1 |'],
+          [2],
+        ],
+      );
+    },
+  },
+  {
+    id: 'table-cols-all',
+    area: 'table',
+    name: 'Deleting every column leaves one empty column',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      await t.colHandle(0, { to: 2 });
+      const picked = await t.cols();
+      await t.key('Delete');
+      await sleep(150);
+      return same([picked, (await t.state()).doc], [[[0, 1, 2], 12], 'intro\n\n|  |\n| --- |\n|  |\n|  |\n|  |\n\nend']);
+    },
+  },
+  {
+    id: 'table-cols-menu',
+    area: 'table',
+    name: 'Select column in the cell menu, then the menu works on the selected columns',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      await step(['clickCell', 1, 1]);
+      const menu = async (cell, labels) => {
+        const at = await t.cellCentre(cell);
+        for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: Math.round(at.x), y: Math.round(at.y), button: 'right', clickCount: 1 });
+        await sleep(150);
+        const shown = await js(`[...document.querySelectorAll('.md-tbl-menu:not([hidden]) button')].map((b) => b.textContent)`);
+        await js(`[...document.querySelectorAll('.md-tbl-menu:not([hidden]) button')].find((b) => ${JSON.stringify(labels)}.includes(b.textContent)).click()`);
+        await sleep(200);
+        return shown;
+      };
+      await menu([1, 1], ['Select column', '选择列']);
+      const one = await t.cols();
+      await t.key('Shift+ArrowRight');
+      const shown = await menu([2, 2], ['Align center', '居中']);
+      const aligned = (await t.state()).doc.split('\n')[3];
+      await t.colHandle(1, { to: 2 });
+      await menu([0, 1], ['Delete selected columns', '删除选中的列']);
+      const rowsOffered = shown.some((x) => ['Delete selected rows', '删除选中的行'].includes(x));
+      return same([one, rowsOffered, aligned, (await t.state()).doc], [[[1], 4], false, '| --- | :---: | :---: |', 'intro\n\n| h0 |\n| --- |\n| a0 |\n| b0 |\n| c0 |\n\nend']);
+    },
+  },
+
   // ---- table: a block of cells
   {
     id: 'table-cells-drag',
@@ -1527,6 +1645,31 @@ const t = {
       await send('mouseMove', { x: grip.x, y: end.y }, held);
     }
     await send('mouseUp', to === r ? grip : { x: grip.x, y: (await row(to)).y }, { button: 'left', clickCount: 1 });
+    await sleep(100);
+  },
+  // The columns selected as a whole, and how many cells that is.
+  cols: () => js(`[[...document.querySelectorAll('.cm-content thead .md-cell-selected')].map((el) => Number(el.dataset.c)), document.querySelectorAll('.cm-content .md-cell-selected').length]`),
+  // Presses the handle of column `c`, dragging to column `to`.
+  async colHandle(c, { to = c, shift = false } = {}) {
+    const modifiers = shift ? ['shift'] : [];
+    const send = async (type, at, extra = {}) => {
+      win.webContents.sendInputEvent({ type, x: Math.round(at.x), y: Math.round(at.y), modifiers, ...extra });
+      await sleep(60);
+    };
+    await send('mouseMove', await t.cellCentre([-1, c]));
+    const grip = await centreOf('.cm-content .md-col-handle:not([hidden])');
+    if (!grip) throw Error('no column handle');
+    await send('mouseMove', grip);
+    await send('mouseDown', grip, { button: 'left', clickCount: 1 });
+    await sleep(200); // a table that was only shown opens for editing under the press
+    let end = grip;
+    if (to !== c) {
+      const held = { modifiers: [...modifiers, 'leftButtonDown'], button: 'left' };
+      end = { x: (await t.cellCentre([-1, to])).x, y: grip.y };
+      await send('mouseMove', { x: (grip.x + end.x) / 2, y: grip.y }, held);
+      await send('mouseMove', end, held);
+    }
+    await send('mouseUp', end, { button: 'left', clickCount: 1 });
     await sleep(100);
   },
   // The cells selected as a block, as "row,column" (-1 is the header row).

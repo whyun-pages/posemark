@@ -250,6 +250,21 @@ body.hide-sidebar .cm-editor .cm-content { padding: 0 72px; }
 }
 .md-row-handle[hidden] { display: none; }
 .md-row-handle:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+/* selecting whole columns */
+.md-col-handle {
+  position: absolute;
+  height: 9px;
+  box-sizing: border-box;
+  border-radius: 3px;
+  cursor: grab;
+  user-select: none;
+  background: radial-gradient(circle, var(--fg-faint) 1.2px, transparent 1.6px) center / 5px 5px, var(--bg-elev);
+  background-clip: content-box, border-box;
+  padding: 1px 0;
+  opacity: .85;
+}
+.md-col-handle[hidden] { display: none; }
+.md-col-handle:hover { box-shadow: inset 0 0 0 1px var(--accent); opacity: 1; }
 .md-table-edit:focus { outline: none; }
 .md-table-input tr.md-row-selected th, .md-table-input tr.md-row-selected td { background: var(--selection); }
 /* a block of cells picked by dragging over them; the `tr` puts it above the striped rows */
