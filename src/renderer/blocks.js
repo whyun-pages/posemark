@@ -716,16 +716,22 @@ export class EditableTableWidget extends WidgetType {
         const left = rest.cloneContents();
         return !left.textContent && !left.querySelector('br');
       }
-      const caret = document.createRange();
-      caret.setStart(dom.focusNode, dom.focusOffset);
-      const at = caret.getClientRects()[0];
-      if (!at) return true; // an empty cell
       // Against the lines of the cell's own text: a taller cell beside it makes the cell itself
       // higher than they are.
       const all = document.createRange();
       all.selectNodeContents(cell);
       const lines = [...all.getClientRects()];
-      if (!lines.length) return true;
+      if (!lines.length) return true; // an empty cell
+      const caret = document.createRange();
+      caret.setStart(dom.focusNode, dom.focusOffset);
+      let at = caret.getClientRects()[0];
+      if (!at) {
+        // A position between nodes has no box of its own. That is where the caret is put at the
+        // very start or end of a cell: on the first line, or on the last.
+        const before = all.cloneRange();
+        before.setEnd(dom.focusNode, dom.focusOffset);
+        at = before.toString() ? lines[lines.length - 1] : lines[0];
+      }
       if (key === 'ArrowUp') return at.top - Math.min(...lines.map((line) => line.top)) < at.height * 0.6;
       return Math.max(...lines.map((line) => line.bottom)) - at.bottom < at.height * 0.6;
     };
@@ -847,6 +853,44 @@ export class EditableTableWidget extends WidgetType {
           e.preventDefault();
           e.stopPropagation();
           exitTable(false);
+        } else if (mod && !e.shiftKey && !e.altKey && (e.key === 'a' || e.key === 'A')) {
+          // The first Ctrl+A takes the text of the cell; with all of it taken (or none to take),
+          // the next one takes every cell of the table. Left to the browser, it would select the
+          // whole document around the grid.
+          e.preventDefault();
+          e.stopPropagation();
+          const dom = window.getSelection();
+          const text = cell.textContent;
+          const bare = (x) => x.replace(/\n/g, ''); // a line break in the cell is one in the selection only
+          if (text && !(cell.contains(dom.anchorNode) && bare(dom.toString()) === bare(text))) {
+            dom.selectAllChildren(cell);
+            return;
+          }
+          commit();
+          selectAll();
+        } else if (!e.shiftKey && !mod && !e.altKey && ARROWS[e.key] && atEdge(cell, e.key)) {
+          // An arrow with nowhere left to go in the text walks on to the next cell: sideways in
+          // reading order, up and down in the column. Past the first and last row it leaves the
+          // table.
+          const dom = window.getSelection();
+          if (dom && !dom.isCollapsed) return;
+          const [dr, dc] = ARROWS[e.key];
+          const cols = colsOf();
+          let to = { r: r + dr, c: c + dc };
+          if (to.c < 0) to = { r: r - 1, c: cols - 1 };
+          else if (to.c >= cols) to = { r: r + 1, c: 0 };
+          if (dc && (to.r < -1 || to.r >= model.rows.length)) return;
+          e.preventDefault();
+          commit();
+          if (to.r < -1) exitTable(true);
+          else if (to.r >= model.rows.length) exitTable(false);
+          else {
+            // the caret enters at the side it comes from: at the start when going right or
+            // down, so the lines of a long cell are walked through and not skipped
+            const back = e.key === 'ArrowLeft' || e.key === 'ArrowUp';
+            focusCell(to.r, to.c, back);
+            if (!back) window.getSelection().collapse(document.activeElement, 0);
+          }
         } else if (e.shiftKey && !mod && !e.altKey && ARROWS[e.key] && atEdge(cell, e.key)) {
           // Shift+arrow with nowhere left to go in the text reaches on to the next cell
           const to = { r: r + ARROWS[e.key][0], c: c + ARROWS[e.key][1] };
@@ -953,6 +997,9 @@ export class EditableTableWidget extends WidgetType {
       }
       holdRange();
     }
+
+    // Every cell of the table, the header with them.
+    const selectAll = () => select({ r: -1, c: 0 }, { r: model.rows.length - 1, c: colsOf() - 1 });
 
     // Whole rows, as the row handle takes them: -1 is the header.
     const selectRows = (anchor, head) => select({ r: anchor, c: 0 }, { r: head, c: colsOf() - 1 }, true);
@@ -1138,7 +1185,8 @@ export class EditableTableWidget extends WidgetType {
           clearSel();
           focusCell(to.r, to.c, true);
         }
-      } else if (mod && key === 'c') document.execCommand('copy');
+      } else if (mod && key === 'a') selectAll();
+      else if (mod && key === 'c') document.execCommand('copy');
       else if (mod && key === 'x') document.execCommand('copy') && erase('delete.cut');
       else if (mod && key === 'z') (e.shiftKey ? redo : undo)(view);
       else if (mod && key === 'y') redo(view);
@@ -1301,8 +1349,20 @@ export class EditableTableWidget extends WidgetType {
       commit();
       focusCell(state.last.r, Math.min(c, colsOf() - 1), true);
     }
-    function setAlign(c, a) {
-      model.aligns[c] = a;
+    // Columns `from`…`to`; the table keeps at least one.
+    function deleteCols(from, to) {
+      const n = Math.min(to - from + 1, colsOf() - 1);
+      if (n <= 0) return;
+      commit();
+      model.header.splice(from, n);
+      model.aligns.splice(from, n);
+      model.rows.forEach((row) => row.splice(from, n));
+      render();
+      commit({ annotations: isolateHistory.of('full'), userEvent: 'delete' });
+      focusCell(state.last.r, Math.min(from, colsOf() - 1), true);
+    }
+    function setAlign(c, a, to = c) {
+      for (let i = c; i <= to; i++) model.aligns[i] = a;
       render();
       commit();
       focusCell(state.last.r, c, true);
@@ -1339,7 +1399,12 @@ export class EditableTableWidget extends WidgetType {
         s.className = 'md-tbl-sep';
         menu.appendChild(s);
       };
-      const picked = sel && sel.rows ? rowRange() : null;
+      // The rows and columns the entries below work on: those of the selection the menu was
+      // opened in, or else the cell's own. Whole rows taken by the handle have no columns of
+      // their own, so the column entries stay with the cell.
+      const over = sel ? rect() : null;
+      const picked = over ? { from: over.top, to: over.bottom } : null;
+      const cols = over && !sel.rows ? { from: over.left, to: over.right } : { from: c, to: c };
       if (sel && !sel.rows) {
         add('Copy', () => document.execCommand('copy'));
         add('Cut', () => document.execCommand('copy') && eraseCells('delete.cut'));
@@ -1348,20 +1413,23 @@ export class EditableTableWidget extends WidgetType {
         add('Copy', () => document.execCommand('copy'));
         add('Cut', () => document.execCommand('copy') && deleteRows(), picked.to < 0);
       } else add('Select row', () => selectRows(r, r));
+      add('Select all cells', selectAll);
       sep();
       add('Row above', () => insertRow(Math.max(0, picked ? picked.from : r)));
       add('Row below', () => insertRow(picked ? picked.to + 1 : r + 1));
-      if (picked && picked.to > picked.from) add('Delete selected rows', deleteRows);
+      if (picked && Math.max(0, picked.from) < picked.to) add('Delete selected rows', deleteRows);
       else if (picked) add('Delete row', deleteRows, picked.to < 0);
       else add('Delete row', () => deleteRow(r), r < 0 || model.rows.length <= 1);
       sep();
-      add('Column left', () => insertCol(c));
-      add('Column right', () => insertCol(c + 1));
-      add('Delete column', () => deleteCol(c), colsOf() <= 1);
+      add('Column left', () => insertCol(cols.from));
+      add('Column right', () => insertCol(cols.to + 1));
+      if (cols.to > cols.from) add('Delete selected columns', () => deleteCols(cols.from, cols.to), cols.to - cols.from + 1 >= colsOf());
+      else add('Delete column', () => deleteCol(c), colsOf() <= 1);
       sep();
-      add('Align left', () => setAlign(c, 'left'), false, model.aligns[c] === 'left');
-      add('Align center', () => setAlign(c, 'center'), false, model.aligns[c] === 'center');
-      add('Align right', () => setAlign(c, 'right'), false, model.aligns[c] === 'right');
+      const aligned = (a) => model.aligns.slice(cols.from, cols.to + 1).every((x) => x === a);
+      add('Align left', () => setAlign(cols.from, 'left', cols.to), false, aligned('left'));
+      add('Align center', () => setAlign(cols.from, 'center', cols.to), false, aligned('center'));
+      add('Align right', () => setAlign(cols.from, 'right', cols.to), false, aligned('right'));
       menu.hidden = false;
       const box = menu.getBoundingClientRect();
       menu.style.left = Math.max(8, Math.min(x, window.innerWidth - box.width - 8)) + 'px';

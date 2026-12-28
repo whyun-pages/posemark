@@ -276,6 +276,8 @@ module.exports = {
   'Column left': '在左侧插入列',
   'Column right': '在右侧插入列',
   'Delete column': '删除列',
+  'Delete selected columns': '删除选中的列',
+  'Select all cells': '选择全部单元格',
   'Align left': '左对齐',
   'Align center': '居中',
   'Align right': '右对齐',

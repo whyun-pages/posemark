@@ -162,7 +162,11 @@ Right-click anything in the file tree for new file / new folder / rename / trash
   right-click menu inside the block has Copy, Cut and Clear cells. **Pasting works cell by cell**:
   cells copied here, a table from a spreadsheet or a web page, tab-separated text or Markdown table
   rows go in from the caret's cell (or the top left of the selection), the table grows by the rows
-  and columns they need, and a block smaller than the selection is repeated to fill it. Cells show their inline Markdown rendered (`**bold**`, `` `code` ``,
+  and columns they need, and a block smaller than the selection is repeated to fill it. `Ctrl+A` in
+  a cell selects its text and, pressed again, every cell of the table (also in the menu as Select
+  all cells); with cells selected, Delete rows, Delete columns and the alignment entries of the menu
+  apply to all of them. An arrow key at the end of a cell's text walks on to the next cell, and out
+  of the table above the header or below the last row. Cells show their inline Markdown rendered (`**bold**`, `` `code` ``,
   `$x^2$`, `==mark==`) while you are not typing in them, and the raw source the moment a cell takes
   focus.
 - Inline `$…$` and block `$$…$$` math via KaTeX — a `$$` block opens as a **math field**: the TeX in a
