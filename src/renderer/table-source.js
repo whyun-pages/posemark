@@ -132,15 +132,17 @@ const pieces = (tokens) =>
         if (!m || /\/>$/.test(t.content.trim()) || /^(br|img|hr|wbr|input)$/i.test(m[2])) return { key: 'html', nesting: 0 };
         return { key: 'html:' + m[2].toLowerCase(), nesting: m[1] ? -1 : 1 };
       }
-      return { key: t.type.replace(/_(open|close)$/, ''), nesting: t.nesting };
+      return { key: t.type.replace(/_(open|close)$/, ''), nesting: t.nesting, content: t.content };
     });
 
-// Whether the whole text of a cell is inside the marks, as the parser reads it: `inline` gives
-// the inline tokens of a text. Other formats may sit around the same text, inside or outside
-// (`***both***`, `***first* second**` for bold), but marks that only happen to stand at the two
-// ends do not count (`**a** and **b**`).
-function markedBy(text, before, after, inline) {
-  if (text.length < before.length + after.length || !text.startsWith(before) || !text.endsWith(after)) return false;
+// The text of a cell without the format, when all of it has it as the parser reads it (`inline`
+// gives the inline tokens of a text); null when it has not. The marks are the ones at the two
+// ends of the text. Other formats may share those ends (`***both***`, `***first* second**` for
+// bold), but marks that only happen to stand there do not count (`**a** and **b**`), and a
+// format inside the marks of another one is not looked for.
+function unmarked(text, before, after, inline) {
+  if (text.length < before.length + after.length || !text.startsWith(before) || !text.endsWith(after)) return null;
+  const inner = text.slice(before.length, text.length - after.length);
   const probe = pieces(inline(before + 'x' + after));
   const got = pieces(inline(text));
   const last = probe[probe.length - 1];
@@ -157,30 +159,18 @@ function markedBy(text, before, after, inline) {
         depth += got[k].nesting;
         if (k >= i && depth <= i) whole = false;
       }
-      if (whole) return true;
+      if (whole) return inner;
     }
-    return false;
+    return null;
   }
-  // a format that is one piece, like code
-  if (probe.length === 1 && probe[0].key !== 'text') return got.length === 1 && got[0].key === probe[0].key;
+  // a format that is one piece, like code: what is in it is its text, however many marks the
+  // piece was written with (``a`b``)
+  if (probe.length === 1 && probe[0].key !== 'text') {
+    if (got.length !== 1 || got[0].key !== probe[0].key) return null;
+    return typeof got[0].content === 'string' && got[0].content ? got[0].content : inner;
+  }
   // marks the parser does not read: they are text
-  const inner = text.slice(before.length, text.length - after.length);
-  return !inner.includes(before) && !inner.includes(after);
-}
-
-// The marks of the formats that go around text, to look for one inside the others.
-const WRAPS = [['**', '**'], ['*', '*'], ['__', '__'], ['_', '_'], ['~~', '~~'], ['==', '=='], ['<u>', '</u>'], ['^', '^'], ['~', '~']];
-
-// The text of a cell without the format, when all of it has it; null when it has not. The marks
-// may be the outermost ones or inside those of other formats (`**~~x~~**` for strike).
-function unmarked(text, before, after, inline) {
-  if (markedBy(text, before, after, inline)) return text.slice(before.length, text.length - after.length);
-  for (const [b, a] of WRAPS) {
-    if ((b === before && a === after) || !markedBy(text, b, a, inline)) continue;
-    const inner = unmarked(text.slice(b.length, text.length - a.length), before, after, inline);
-    if (inner !== null) return b + inner + a;
-  }
-  return null;
+  return inner.includes(before) || inner.includes(after) ? null : inner;
 }
 
 /**
@@ -206,7 +196,7 @@ export function formatCells(model, rect, before, after, inline) {
     else {
       // only what comes off again the same way goes on
       const next = before + text + after;
-      if (!markedBy(next, before, after, inline)) continue;
+      if (unmarked(next, before, after, inline) === null) continue;
       row[c] = next;
     }
     changed = true;

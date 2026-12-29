@@ -146,9 +146,20 @@ test('a format command marks every selected cell that has text, and takes the ma
   assert.equal(cell('**x**', '*', '*'), '**x**');
   assert.equal(cell('*y*', '**', '*'), '**y**');
   assert.equal(cell('*y*', '**', '**'), '*y*');
-  assert.equal(cell('x', '~~', '**', '~~'), '**x**');
   assert.equal(cell('x', ['<u>', '</u>']), '<u>x</u>');
-  assert.equal(cell('x', ['<u>', '</u>'], '**', ['<u>', '</u>']), '**x**');
+  assert.equal(cell('x', ['<u>', '</u>'], ['<u>', '</u>']), 'x');
+  // a format inside the marks of another is not looked for: the command goes around all of it,
+  // and comes off again
+  assert.equal(cell('x', '~~', '**', '~~'), '~~**~~x~~**~~');
+  assert.equal(cell('x', '~~', '**', '~~', '~~'), '**~~x~~**');
+  // what highlight holds is shown as it is written, so its asterisks are text and stay
+  for (const text of ['==**x**==', '^**x**^']) {
+    assert.ok(cell(text, '**').includes(text), text);
+    assert.equal(cell(text, '**', '**'), text);
+  }
+  // code written with more marks than one loses all of them
+  assert.equal(cell('``a`b``', '`'), 'a`b');
+  assert.equal(cell('a`b', '`'), 'a`b');
   assert.equal(cell('*c2*', '`'), '`*c2*`');
   assert.equal(cell('*c2*', '`', '`'), '*c2*');
   // a format on part of the text is not the format of the cell
