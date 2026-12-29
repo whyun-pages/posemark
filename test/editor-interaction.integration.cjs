@@ -814,6 +814,49 @@ const cases = [
     },
   },
   {
+    id: 'table-cell-format-break',
+    area: 'table',
+    name: 'Marks around a selection that spans a line break of the cell keep the break',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      const row = async () => (await sleep(300), (await t.state()).doc.split('\n')[5]);
+      await step(['clickCell', 1, 1]);
+      await t.key('Home');
+      await t.key('ArrowRight');
+      await t.key('Shift+Enter');
+      await t.key('Ctrl+A');
+      await t.run('fmt:bold');
+      const got = [await row()];
+      await t.run('fmt:bold');
+      got.push(await row());
+      await t.key('End');
+      await t.key('Shift+ArrowLeft');
+      await t.run('fmt:code');
+      got.push(await row());
+      return same(got, ['| b0 | **b<br>1** | b2 |', '| b0 | b<br>1 | b2 |', '| b0 | b<br>`1` | b2 |']);
+    },
+  },
+  {
+    id: 'table-cell-format-punct',
+    area: 'table',
+    name: 'Bold on a selection edged by punctuation puts the marks inside it, where they work',
+    doc: `intro${CARET}\n\n| h0 | h1 |\n| --- | --- |\n| 知道「她」指 | a1 |\n\nend`,
+    run: async (t) => {
+      const row = async () => (await sleep(300), (await t.state()).doc.split('\n')[4]);
+      await step(['clickCell', 0, 0]);
+      await t.key('Home');
+      await t.key('ArrowRight');
+      await t.key('ArrowRight');
+      for (let i = 0; i < 3; i++) await t.key('Shift+ArrowRight');
+      const picked = (await t.cell())[1];
+      await t.run('fmt:bold');
+      const got = [picked, await row(), (await t.cell())[1]];
+      await t.run('fmt:bold');
+      got.push(await row());
+      return same(got, ['「她」', '| 知道「**她**」指 | a1 |', '她', '| 知道「她」指 | a1 |']);
+    },
+  },
+  {
     id: 'table-cell-format-cells',
     area: 'table',
     name: 'With cells selected a format command leaves the document alone',

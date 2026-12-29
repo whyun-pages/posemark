@@ -9,6 +9,7 @@ import { ctx, displaySrc, imagesEpoch, parseImageTag } from './paths.js';
 import { diagramSource } from './diagrams.js';
 import { renderTex, prepareTex } from './math.js';
 import { tr } from './i18n.js';
+import { fitDelimiters, isDelimiterMarker } from './emphasis.js';
 import {
   parseTable,
   serializeTable,
@@ -413,57 +414,113 @@ const COLS_MIME = 'application/x-posemark-table-cols';
  * text of the document. Returns false when no grid has the focus, so the command is the
  * editor's. With cells, rows or columns selected and no cell being edited it does nothing.
  */
-export function formatTableCell(before, after = before, placeholder = '') {
+export function formatTableCell(before, after = before) {
   const active = document.activeElement;
   if (!active || !active.closest || !active.closest('.md-table-edit')) return false;
   const dom = window.getSelection();
   if (!active.matches('th, td') || !dom || !dom.rangeCount) return true;
   const range = dom.getRangeAt(0);
   if (!active.contains(range.commonAncestorContainer)) return true;
-  // typed in like text, so the cell's own handling of input and undo sees it
-  const put = (text) => document.execCommand('insertText', false, text);
-  // what was put in ends where the caret now is: select `length` characters, `back` before it
-  const pick = (length, back) => {
-    const node = dom.focusNode;
-    const end = dom.focusOffset - back;
-    if (!node || node.nodeType !== 3 || end - length < 0) return;
-    dom.setBaseAndExtent(node, end - length, node, end);
+  // The cell as one string, a line break in it as one character, and where its pieces start:
+  // the marks are placed by offsets in that string, so nothing between them is touched.
+  const flat = () => {
+    let text = '';
+    const marks = [];
+    (function walk(el) {
+      for (const node of el.childNodes) {
+        if (node.nodeType === 3) {
+          marks.push({ node, from: text.length });
+          text += node.nodeValue;
+        } else if (node.nodeName === 'BR') {
+          marks.push({ br: node, from: text.length });
+          text += '\n';
+        } else walk(node);
+      }
+    })(active);
+    return { text, marks };
   };
-  const text = range.toString();
-  const node = range.startContainer;
-  if (node === range.endContainer && node.nodeType === 3) {
-    // the marks sit right outside the selection, where the command left it: take them off. A
-    // run of the same character has to be the mark itself, so `*` is not taken out of `**`.
-    const all = node.nodeValue;
+  const offsetOf = (node, offset) => {
+    const lead = document.createRange();
+    lead.selectNodeContents(active);
+    lead.setEnd(node, offset);
+    const got = lead.cloneContents();
+    return got.textContent.length + got.querySelectorAll('br').length;
+  };
+  // The place in the cell for an offset; where two pieces meet, `forward` takes the later one.
+  const at = (offset, forward) => {
+    const { marks } = flat();
+    let found = null;
+    for (const m of marks) {
+      if (!m.node) continue;
+      const end = m.from + m.node.nodeValue.length;
+      if (offset < m.from || offset > end) continue;
+      found = [m.node, offset - m.from];
+      if (!forward || offset < end) break;
+    }
+    if (found) return found;
+    // no text there: beside a line break, or in an empty cell
+    for (const m of marks) {
+      if (!m.br || (m.from !== offset && m.from + 1 !== offset)) continue;
+      const i = [...m.br.parentNode.childNodes].indexOf(m.br);
+      return [m.br.parentNode, m.from === offset ? i : i + 1];
+    }
+    return [active, active.childNodes.length];
+  };
+  const pick = (from, to) => dom.setBaseAndExtent(...at(from, true), ...at(to, false));
+  // typed in and deleted like text, so the cell's own handling of input sees it
+  const insert = (offset, text, forward) => {
+    dom.collapse(...at(offset, forward));
+    document.execCommand('insertText', false, text);
+  };
+  const remove = (from, to) => {
+    pick(from, to);
+    document.execCommand('delete');
+  };
+  const all = flat().text;
+  const s = offsetOf(range.startContainer, range.startOffset);
+  const e = offsetOf(range.endContainer, range.endOffset);
+  const text = all.slice(s, e);
+  // The marks sit right outside the selection, where the command left it: take them off. A run
+  // of the same character has to be the mark itself, so `*` is not taken out of `**`.
+  let around = text && all.slice(Math.max(0, s - before.length), s) === before && all.slice(e, e + after.length) === after;
+  if (around && before === after && new Set(before).size === 1) {
     const ch = before[0];
-    let around = all.slice(Math.max(0, range.startOffset - before.length), range.startOffset) === before && all.slice(range.endOffset, range.endOffset + after.length) === after;
-    if (around && before === after && new Set(before).size === 1) {
-      let left = 0;
-      while (all[range.startOffset - left - 1] === ch) left++;
-      let right = 0;
-      while (all[range.endOffset + right] === ch) right++;
-      around = left === right && (left === before.length || ((ch === '*' || ch === '_') && left === 3));
-    }
-    if (around) {
-      dom.setBaseAndExtent(node, range.startOffset - before.length, node, range.endOffset + after.length);
-      put(text);
-      pick(text.length, 0);
-      return true;
-    }
+    let left = 0;
+    while (all[s - left - 1] === ch) left++;
+    let right = 0;
+    while (all[e + right] === ch) right++;
+    around = left === right && (left === before.length || ((ch === '*' || ch === '_') && left === 3));
   }
-  if (text.length >= before.length + after.length && text.startsWith(before) && text.endsWith(after)) {
-    const inner = text.slice(before.length, text.length - after.length);
-    put(inner);
-    pick(inner.length, 0);
+  if (around) {
+    remove(e, e + after.length);
+    remove(s - before.length, s);
+    pick(s - before.length, e - before.length);
     return true;
   }
-  // spaces at the ends of the selection stay outside the marks, which would not work beside them
-  const inner = text.trim() || (text ? '' : placeholder);
-  if (text && !inner) return true;
-  const lead = text ? text.slice(0, text.length - text.trimStart().length) : '';
-  const tail = text ? text.slice(text.trimEnd().length) : '';
-  put(lead + before + inner + after + tail);
-  pick(inner.length, after.length + tail.length);
+  if (text.length >= before.length + after.length && text.startsWith(before) && text.endsWith(after)) {
+    remove(e - after.length, e);
+    remove(s, s + before.length);
+    pick(s, e - before.length - after.length);
+    return true;
+  }
+  if (!text) {
+    insert(s, before + after, false);
+    dom.collapse(...at(s + before.length, false));
+    return true;
+  }
+  if (!text.trim()) return true;
+  // The marks go inside spaces at the ends of the selection, and marks of emphasis inside
+  // punctuation there too, where they would not work otherwise (`知道**「她」**指`).
+  let from = s + text.length - text.trimStart().length;
+  let to = s + text.trimEnd().length;
+  if (before === after && isDelimiterMarker(before)) {
+    const fit = fitDelimiters(all.slice(0, s), text, all.slice(e));
+    from = s + fit.start;
+    to = s + fit.end;
+  }
+  insert(to, after, false);
+  insert(from, before, true);
+  pick(from + before.length, to + before.length);
   return true;
 }
 
