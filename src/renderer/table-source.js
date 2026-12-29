@@ -1,5 +1,3 @@
-import { fitDelimiters, isDelimiterMarker } from './emphasis.js';
-
 // The Markdown source of a GFM table: splitting it into cells, writing it back, and finding the
 // cell a document position belongs to. No DOM here, so it can be tested on its own.
 
@@ -123,53 +121,93 @@ export function clearCells(model, rect) {
   return changed;
 }
 
-// Whether a cell's text is inside the marks as a whole, false, or 'mixed' when it only starts
-// and ends with them (`**a** and **b**`): that is left as it is.
-function markedBy(text, before, after) {
+// The inline tokens of a Markdown parser as what opens, closes and fills: a format is `key`
+// with `nesting` 1 where it starts and -1 where it ends, everything else is content.
+const pieces = (tokens) =>
+  tokens
+    .filter((t) => t.type !== 'text' || t.content)
+    .map((t) => {
+      if (t.type === 'html_inline') {
+        const m = /^<(\/?)([a-z][\w-]*)[^>]*>$/i.exec(t.content.trim());
+        if (!m || /\/>$/.test(t.content.trim()) || /^(br|img|hr|wbr|input)$/i.test(m[2])) return { key: 'html', nesting: 0 };
+        return { key: 'html:' + m[2].toLowerCase(), nesting: m[1] ? -1 : 1 };
+      }
+      return { key: t.type.replace(/_(open|close)$/, ''), nesting: t.nesting };
+    });
+
+// Whether the whole text of a cell is inside the marks, as the parser reads it: `inline` gives
+// the inline tokens of a text. Other formats may sit around the same text, inside or outside
+// (`***both***`, `***first* second**` for bold), but marks that only happen to stand at the two
+// ends do not count (`**a** and **b**`).
+function markedBy(text, before, after, inline) {
   if (text.length < before.length + after.length || !text.startsWith(before) || !text.endsWith(after)) return false;
-  if (before === after && new Set(before).size === 1) {
-    // a run of the same character has to be the mark itself: `**bold**` is not italic
-    const ch = before[0];
-    let left = 0;
-    while (text[left] === ch) left++;
-    let right = 0;
-    while (text[text.length - 1 - right] === ch) right++;
-    if (left !== right || !(left === before.length || ((ch === '*' || ch === '_') && left === 3))) return false;
+  const probe = pieces(inline(before + 'x' + after));
+  const got = pieces(inline(text));
+  const last = probe[probe.length - 1];
+  if (probe.length > 1 && probe[0].nesting === 1 && last.nesting === -1 && probe[0].key === last.key) {
+    // a format that opens and closes: one of those opening before any content has to be closed
+    // only after all of it
+    const { key } = last;
+    for (let i = 0; i < got.length && got[i].nesting === 1; i++) {
+      const j = got.length - 1 - i;
+      if (got[i].key !== key || j <= i || got[j].key !== key || !got.slice(j).every((p) => p.nesting === -1)) continue;
+      let depth = 0;
+      let whole = true;
+      for (let k = 0; k < j && whole; k++) {
+        depth += got[k].nesting;
+        if (k >= i && depth <= i) whole = false;
+      }
+      if (whole) return true;
+    }
+    return false;
   }
-  let inner = text.slice(before.length, text.length - after.length);
-  // marks of the same character left at both ends are another format around the same text
-  // (`***both***` is bold in italic), not marks in the middle of it
-  if (before === after && new Set(before).size === 1) {
-    let run = 0;
-    while (run * 2 < inner.length && inner[run] === before[0] && inner[inner.length - 1 - run] === before[0]) run++;
-    inner = inner.slice(run, inner.length - run);
+  // a format that is one piece, like code
+  if (probe.length === 1 && probe[0].key !== 'text') return got.length === 1 && got[0].key === probe[0].key;
+  // marks the parser does not read: they are text
+  const inner = text.slice(before.length, text.length - after.length);
+  return !inner.includes(before) && !inner.includes(after);
+}
+
+// The marks of the formats that go around text, to look for one inside the others.
+const WRAPS = [['**', '**'], ['*', '*'], ['__', '__'], ['_', '_'], ['~~', '~~'], ['==', '=='], ['<u>', '</u>'], ['^', '^'], ['~', '~']];
+
+// The text of a cell without the format, when all of it has it; null when it has not. The marks
+// may be the outermost ones or inside those of other formats (`**~~x~~**` for strike).
+function unmarked(text, before, after, inline) {
+  if (markedBy(text, before, after, inline)) return text.slice(before.length, text.length - after.length);
+  for (const [b, a] of WRAPS) {
+    if ((b === before && a === after) || !markedBy(text, b, a, inline)) continue;
+    const inner = unmarked(text.slice(b.length, text.length - a.length), before, after, inline);
+    if (inner !== null) return b + inner + a;
   }
-  return inner.includes(before) || inner.includes(after) ? 'mixed' : true;
+  return null;
 }
 
 /**
  * A format command on a rectangle of cells: the marks go around the text of every cell that
- * has text, or come off when all of those have them already. Empty cells stay empty. Returns
- * whether anything changed.
+ * has text, or come off when all of those have them already. Empty cells stay empty, and so
+ * does a cell the marks would not format (the parser, `inline`, is asked). Returns whether
+ * anything changed.
  */
-export function formatCells(model, rect, before, after = before) {
+export function formatCells(model, rect, before, after, inline) {
   const cells = [];
   for (let r = rect.top; r <= rect.bottom; r++) {
     const row = rowOf(model, r);
     for (let c = rect.left; c <= rect.right; c++) {
       const text = String(row[c] ?? '').trim();
-      if (text) cells.push({ row, c, text, marked: markedBy(text, before, after) });
+      if (text) cells.push({ row, c, text, bare: unmarked(text, before, after, inline) });
     }
   }
-  const off = cells.length > 0 && cells.every((cell) => cell.marked);
+  const off = cells.length > 0 && cells.every((cell) => cell.bare !== null);
   let changed = false;
-  for (const { row, c, text, marked } of cells) {
-    if (marked === 'mixed' || (!off && marked)) continue;
-    if (off) row[c] = text.slice(before.length, text.length - after.length);
+  for (const { row, c, text, bare } of cells) {
+    if (off) row[c] = bare;
+    else if (bare !== null) continue;
     else {
-      // as in the text of the document, marks of emphasis have to sit where they work
-      const fit = before === after && isDelimiterMarker(before) ? fitDelimiters('', text, '') : { start: 0, end: text.length };
-      row[c] = text.slice(0, fit.start) + before + text.slice(fit.start, fit.end) + after + text.slice(fit.end);
+      // only what comes off again the same way goes on
+      const next = before + text + after;
+      if (!markedBy(next, before, after, inline)) continue;
+      row[c] = next;
     }
     changed = true;
   }

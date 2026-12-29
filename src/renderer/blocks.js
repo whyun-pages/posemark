@@ -1208,7 +1208,8 @@ export class EditableTableWidget extends WidgetType {
       if (!sel) return;
       const box = rect();
       commit();
-      if (!formatCells(model, box, before, after)) return;
+      const inline = (text) => (mdit.parseInline(text, { docPath: ctx.docPath, preview: true })[0] || {}).children || [];
+      if (!formatCells(model, box, before, after, inline)) return;
       redraw(box);
       commit({ annotations: isolateHistory.of('full'), userEvent: 'input.format' });
     };
