@@ -1,3 +1,5 @@
+import { fitDelimiters, isDelimiterMarker } from './emphasis.js';
+
 // The Markdown source of a GFM table: splitting it into cells, writing it back, and finding the
 // cell a document position belongs to. No DOM here, so it can be tested on its own.
 
@@ -117,6 +119,52 @@ export function clearCells(model, rect) {
       row[c] = '';
       changed = true;
     }
+  }
+  return changed;
+}
+
+// Whether a cell's text is inside the marks as a whole, false, or 'mixed' when it only starts
+// and ends with them (`**a** and **b**`): that is left as it is.
+function markedBy(text, before, after) {
+  if (text.length < before.length + after.length || !text.startsWith(before) || !text.endsWith(after)) return false;
+  if (before === after && new Set(before).size === 1) {
+    // a run of the same character has to be the mark itself: `**bold**` is not italic
+    const ch = before[0];
+    let left = 0;
+    while (text[left] === ch) left++;
+    let right = 0;
+    while (text[text.length - 1 - right] === ch) right++;
+    if (left !== right || !(left === before.length || ((ch === '*' || ch === '_') && left === 3))) return false;
+  }
+  const inner = text.slice(before.length, text.length - after.length);
+  return inner.includes(before) || inner.includes(after) ? 'mixed' : true;
+}
+
+/**
+ * A format command on a rectangle of cells: the marks go around the text of every cell that
+ * has text, or come off when all of those have them already. Empty cells stay empty. Returns
+ * whether anything changed.
+ */
+export function formatCells(model, rect, before, after = before) {
+  const cells = [];
+  for (let r = rect.top; r <= rect.bottom; r++) {
+    const row = rowOf(model, r);
+    for (let c = rect.left; c <= rect.right; c++) {
+      const text = String(row[c] ?? '').trim();
+      if (text) cells.push({ row, c, text, marked: markedBy(text, before, after) });
+    }
+  }
+  const off = cells.length > 0 && cells.every((cell) => cell.marked);
+  let changed = false;
+  for (const { row, c, text, marked } of cells) {
+    if (marked === 'mixed' || (!off && marked)) continue;
+    if (off) row[c] = text.slice(before.length, text.length - after.length);
+    else {
+      // as in the text of the document, marks of emphasis have to sit where they work
+      const fit = before === after && isDelimiterMarker(before) ? fitDelimiters('', text, '') : { start: 0, end: text.length };
+      row[c] = text.slice(0, fit.start) + before + text.slice(fit.start, fit.end) + after + text.slice(fit.end);
+    }
+    changed = true;
   }
   return changed;
 }

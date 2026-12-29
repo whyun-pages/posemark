@@ -12,6 +12,7 @@ import {
   clearCells,
   pasteCells,
   insertCols,
+  formatCells,
   parseCellsText,
 } from '../src/renderer/table-source.js';
 
@@ -118,6 +119,31 @@ test('whole columns go in before a column, fitted to the rows of the table', () 
   assert.equal(insertCols(model, 0, []), 0);
   assert.equal(insertCols(model, 0, 'nope'), 0);
   assert.equal(serializeTable(model), source);
+});
+
+test('a format command marks every selected cell that has text, and takes the marks off again', () => {
+  const source = '| a | b |\n| --- | --- |\n| 1 |  |\n| **3** | 「她」 |';
+  const all = { top: -1, bottom: 1, left: 0, right: 1 };
+  const model = parseTable(source);
+  assert.equal(formatCells(model, all, '**'), true);
+  // the empty cell stays empty, the bold one is left
+  assert.equal(serializeTable(model), '| **a** | **b** |\n| --- | --- |\n| **1** |  |\n| **3** | **「她」** |');
+  // all of them are bold now : the marks come off
+  assert.equal(formatCells(model, { top: -1, bottom: 0, left: 0, right: 1 }, '**'), true);
+  assert.equal(serializeTable(model), '| a | b |\n| --- | --- |\n| 1 |  |\n| **3** | **「她」** |');
+  // italic is not taken for bold, and marks that differ at the two ends work too
+  assert.equal(formatCells(model, { top: 1, bottom: 1, left: 0, right: 0 }, '*'), true);
+  assert.equal(formatCells(model, { top: -1, bottom: -1, left: 0, right: 0 }, '<u>', '</u>'), true);
+  assert.equal(serializeTable(model), '| <u>a</u> | b |\n| --- | --- |\n| 1 |  |\n| ***3*** | **「她」** |');
+  assert.equal(formatCells(model, { top: 1, bottom: 1, left: 0, right: 0 }, '**'), true);
+  assert.equal(formatCells(model, { top: -1, bottom: -1, left: 0, right: 0 }, '<u>', '</u>'), true);
+  assert.equal(serializeTable(model), '| a | b |\n| --- | --- |\n| 1 |  |\n| *3* | **「她」** |');
+  // nothing but empty cells, and a cell that only starts and ends with the marks
+  assert.equal(formatCells(model, { top: 0, bottom: 0, left: 1, right: 1 }, '**'), false);
+  const mixed = parseTable('| **a** and **b** |\n| --- |\n| x |');
+  assert.equal(formatCells(mixed, { top: -1, bottom: -1, left: 0, right: 0 }, '**'), false);
+  assert.equal(formatCells(mixed, { top: -1, bottom: 0, left: 0, right: 0 }, '**'), true);
+  assert.equal(serializeTable(mixed), '| **a** and **b** |\n| --- |\n| **x** |');
 });
 
 test('pasted cells overwrite from their corner, and the table grows to hold them', () => {

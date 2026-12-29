@@ -20,6 +20,7 @@ import {
   serializeCells,
   clearCells,
   pasteCells,
+  formatCells,
   insertCols,
   parseCellsText,
 } from './table-source.js';
@@ -412,13 +413,18 @@ const COLS_MIME = 'application/x-posemark-table-cols';
  * A format command (bold, italic, code…) while a table is being edited as a grid: the marks go
  * around the text selected in the cell with the caret, or come off it again, as they do in the
  * text of the document. Returns false when no grid has the focus, so the command is the
- * editor's. With cells, rows or columns selected and no cell being edited it does nothing.
+ * editor's. With cells, rows or columns selected and no cell being edited, the marks go around
+ * the text of each of them.
  */
 export function formatTableCell(before, after = before) {
   const active = document.activeElement;
   if (!active || !active.closest || !active.closest('.md-table-edit')) return false;
   const dom = window.getSelection();
-  if (!active.matches('th, td') || !dom || !dom.rangeCount) return true;
+  if (!active.matches('th, td')) {
+    if (tableEditing && tableEditing.wrap === active && tableEditing.formatCells) tableEditing.formatCells(before, after);
+    return true;
+  }
+  if (!dom || !dom.rangeCount) return true;
   const range = dom.getRangeAt(0);
   if (!active.contains(range.commonAncestorContainer)) return true;
   // The cell as one string, a line break in it as one character, and where its pieces start:
@@ -482,7 +488,7 @@ export function formatTableCell(before, after = before) {
   const text = all.slice(s, e);
   // The marks sit right outside the selection, where the command left it: take them off. A run
   // of the same character has to be the mark itself, so `*` is not taken out of `**`.
-  let around = text && all.slice(Math.max(0, s - before.length), s) === before && all.slice(e, e + after.length) === after;
+  let around = all.slice(Math.max(0, s - before.length), s) === before && all.slice(e, e + after.length) === after;
   if (around && before === after && new Set(before).size === 1) {
     const ch = before[0];
     let left = 0;
@@ -1194,6 +1200,17 @@ export class EditableTableWidget extends WidgetType {
           if (el) el.innerHTML = inlineHtml(el.rawText());
         }
       }
+    };
+
+    // A format command on the selection: the marks go around the text of each selected cell, or
+    // come off when all of them have them. The cells stay selected.
+    state.formatCells = (before, after) => {
+      if (!sel) return;
+      const box = rect();
+      commit();
+      if (!formatCells(model, box, before, after)) return;
+      redraw(box);
+      commit({ annotations: isolateHistory.of('full'), userEvent: 'input.format' });
     };
 
     // Deleting selected cells empties them: their rows and columns stay.
