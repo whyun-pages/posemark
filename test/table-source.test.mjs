@@ -138,6 +138,17 @@ test('a format command marks every selected cell that has text, and takes the ma
   assert.equal(formatCells(model, { top: 1, bottom: 1, left: 0, right: 0 }, '**'), true);
   assert.equal(formatCells(model, { top: -1, bottom: -1, left: 0, right: 0 }, '<u>', '</u>'), true);
   assert.equal(serializeTable(model), '| a | b |\n| --- | --- |\n| 1 |  |\n| *3* | **「她」** |');
+  // bold and italic together: each comes off on its own, whichever went on first
+  const both = parseTable('| **x** |\n| --- |\n| *y* |');
+  const column = { top: -1, bottom: 0, left: 0, right: 0 };
+  assert.equal(formatCells(both, { top: -1, bottom: -1, left: 0, right: 0 }, '*'), true);
+  assert.equal(formatCells(both, { top: 0, bottom: 0, left: 0, right: 0 }, '**'), true);
+  assert.equal(serializeTable(both), '| ***x*** |\n| --- |\n| ***y*** |');
+  assert.equal(formatCells(both, column, '*'), true);
+  assert.equal(serializeTable(both), '| **x** |\n| --- |\n| **y** |');
+  assert.equal(formatCells(both, column, '*'), true);
+  assert.equal(formatCells(both, column, '**'), true);
+  assert.equal(serializeTable(both), '| *x* |\n| --- |\n| *y* |');
   // nothing but empty cells, and a cell that only starts and ends with the marks
   assert.equal(formatCells(model, { top: 0, bottom: 0, left: 1, right: 1 }, '**'), false);
   const mixed = parseTable('| **a** and **b** |\n| --- |\n| x |');

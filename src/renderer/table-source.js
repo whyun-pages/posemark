@@ -136,7 +136,14 @@ function markedBy(text, before, after) {
     while (text[text.length - 1 - right] === ch) right++;
     if (left !== right || !(left === before.length || ((ch === '*' || ch === '_') && left === 3))) return false;
   }
-  const inner = text.slice(before.length, text.length - after.length);
+  let inner = text.slice(before.length, text.length - after.length);
+  // marks of the same character left at both ends are another format around the same text
+  // (`***both***` is bold in italic), not marks in the middle of it
+  if (before === after && new Set(before).size === 1) {
+    let run = 0;
+    while (run * 2 < inner.length && inner[run] === before[0] && inner[inner.length - 1 - run] === before[0]) run++;
+    inner = inner.slice(run, inner.length - run);
+  }
   return inner.includes(before) || inner.includes(after) ? 'mixed' : true;
 }
 
