@@ -408,6 +408,66 @@ const CELLS_MIME = 'application/x-posemark-table-cells';
 const COLS_MIME = 'application/x-posemark-table-cols';
 
 /**
+ * A format command (bold, italic, code…) while a table is being edited as a grid: the marks go
+ * around the text selected in the cell with the caret, or come off it again, as they do in the
+ * text of the document. Returns false when no grid has the focus, so the command is the
+ * editor's. With cells, rows or columns selected and no cell being edited it does nothing.
+ */
+export function formatTableCell(before, after = before, placeholder = '') {
+  const active = document.activeElement;
+  if (!active || !active.closest || !active.closest('.md-table-edit')) return false;
+  const dom = window.getSelection();
+  if (!active.matches('th, td') || !dom || !dom.rangeCount) return true;
+  const range = dom.getRangeAt(0);
+  if (!active.contains(range.commonAncestorContainer)) return true;
+  // typed in like text, so the cell's own handling of input and undo sees it
+  const put = (text) => document.execCommand('insertText', false, text);
+  // what was put in ends where the caret now is: select `length` characters, `back` before it
+  const pick = (length, back) => {
+    const node = dom.focusNode;
+    const end = dom.focusOffset - back;
+    if (!node || node.nodeType !== 3 || end - length < 0) return;
+    dom.setBaseAndExtent(node, end - length, node, end);
+  };
+  const text = range.toString();
+  const node = range.startContainer;
+  if (node === range.endContainer && node.nodeType === 3) {
+    // the marks sit right outside the selection, where the command left it: take them off. A
+    // run of the same character has to be the mark itself, so `*` is not taken out of `**`.
+    const all = node.nodeValue;
+    const ch = before[0];
+    let around = all.slice(Math.max(0, range.startOffset - before.length), range.startOffset) === before && all.slice(range.endOffset, range.endOffset + after.length) === after;
+    if (around && before === after && new Set(before).size === 1) {
+      let left = 0;
+      while (all[range.startOffset - left - 1] === ch) left++;
+      let right = 0;
+      while (all[range.endOffset + right] === ch) right++;
+      around = left === right && (left === before.length || ((ch === '*' || ch === '_') && left === 3));
+    }
+    if (around) {
+      dom.setBaseAndExtent(node, range.startOffset - before.length, node, range.endOffset + after.length);
+      put(text);
+      pick(text.length, 0);
+      return true;
+    }
+  }
+  if (text.length >= before.length + after.length && text.startsWith(before) && text.endsWith(after)) {
+    const inner = text.slice(before.length, text.length - after.length);
+    put(inner);
+    pick(inner.length, 0);
+    return true;
+  }
+  // spaces at the ends of the selection stay outside the marks, which would not work beside them
+  const inner = text.trim() || (text ? '' : placeholder);
+  if (text && !inner) return true;
+  const lead = text ? text.slice(0, text.length - text.trimStart().length) : '';
+  const tail = text ? text.slice(text.trimEnd().length) : '';
+  put(lead + before + inner + after + tail);
+  pick(inner.length, after.length + tail.length);
+  return true;
+}
+
+/**
  * A grip at the left edge of the row under the mouse. One element serves the whole table; its
  * `data-r` is the row it stands for (-1 is the header).
  */

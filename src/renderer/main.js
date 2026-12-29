@@ -34,7 +34,7 @@ import {
   ctx,
 } from './editor.js';
 import { refreshLivePreview } from './live-preview.js';
-import { scanBlocks, headingOf, retargetedImageSource, writeImageWidth } from './blocks.js';
+import { scanBlocks, headingOf, retargetedImageSource, writeImageWidth, formatTableCell } from './blocks.js';
 import { openImageViewer } from './block-header.js';
 import { htmlToMarkdown, htmlLooksPlain } from './html2md.js';
 import { renderFragment, buildStandaloneHtml, splitFrontMatter, slugify } from './markdown.js';
@@ -3073,6 +3073,9 @@ function flashMessage(text) {
 // ---------------------------------------------------------------------------
 // menu commands
 // ---------------------------------------------------------------------------
+// Marks around the selection: in the cell of a table being edited, or else in the document.
+const wrapText = (before, after = before) => formatTableCell(before, after) || toggleWrap(S.view, before, after);
+
 const commands = {
   'file:new': () => newDocument(),
   'file:open': async () => {
@@ -3176,14 +3179,14 @@ const commands = {
   'para:hr': () => insertRule(S.view),
   'para:indent': () => indentLines(S.view, 1),
   'para:outdent': () => indentLines(S.view, -1),
-  'fmt:bold': () => toggleWrap(S.view, '**'),
-  'fmt:italic': () => toggleWrap(S.view, '*'),
-  'fmt:underline': () => toggleWrap(S.view, '<u>', '</u>'),
-  'fmt:code': () => toggleWrap(S.view, '`'),
-  'fmt:strike': () => toggleWrap(S.view, '~~'),
-  'fmt:highlight': () => toggleWrap(S.view, '=='),
-  'fmt:superscript': () => toggleWrap(S.view, '^'),
-  'fmt:subscript': () => toggleWrap(S.view, '~'),
+  'fmt:bold': () => wrapText('**'),
+  'fmt:italic': () => wrapText('*'),
+  'fmt:underline': () => wrapText('<u>', '</u>'),
+  'fmt:code': () => wrapText('`'),
+  'fmt:strike': () => wrapText('~~'),
+  'fmt:highlight': () => wrapText('=='),
+  'fmt:superscript': () => wrapText('^'),
+  'fmt:subscript': () => wrapText('~'),
   'fmt:link': () => insertLink(S.view),
   'fmt:image': async () => {
     const p = await window.ink.openImageDialog(S.folder || dirOf(S.path));
