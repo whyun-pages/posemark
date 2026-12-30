@@ -12,6 +12,8 @@ import {
   clearCells,
   pasteCells,
   insertCols,
+  moveRows,
+  moveCols,
   formatCells,
   parseCellsText,
 } from '../src/renderer/table-source.js';
@@ -119,6 +121,33 @@ test('whole columns go in before a column, fitted to the rows of the table', () 
   assert.equal(insertCols(model, 0, []), 0);
   assert.equal(insertCols(model, 0, 'nope'), 0);
   assert.equal(serializeTable(model), source);
+});
+
+test('rows and columns move one place over, and stay when there is nowhere to go', () => {
+  const source = '| a | b | c |\n| --- | :---: | ---: |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n| 7 | 8 | 9 |';
+  const body = (model) => model.rows.map((row) => row.join('')).join(' ');
+  let model = parseTable(source);
+  assert.equal(moveRows(model, 1, 1, -1), true);
+  assert.equal(body(model), '456 123 789');
+  assert.equal(moveRows(model, 0, 0, -1), false); // the first row does not change places with the header
+  assert.equal(moveRows(model, 0, 1, 1), true); // two rows go past the one below them
+  assert.equal(body(model), '789 456 123');
+  assert.equal(moveRows(model, 1, 2, 1), false);
+  assert.equal(moveRows(model, -1, 0, 1), false); // nor does the header move
+  assert.equal(moveRows(model, 0, 3, -1), false);
+  assert.equal(moveRows(model, 1, 1, 0), false);
+  assert.equal(body(model), '789 456 123');
+  assert.deepEqual(model.header, ['a', 'b', 'c']);
+
+  model = parseTable(source);
+  assert.equal(moveCols(model, 1, 1, 1), true); // the alignment goes with its column
+  assert.equal(serializeTable(model), '| a | c | b |\n| --- | ---: | :---: |\n| 1 | 3 | 2 |\n| 4 | 6 | 5 |\n| 7 | 9 | 8 |');
+  assert.equal(moveCols(model, 1, 2, -1), true);
+  assert.equal(serializeTable(model), '| c | b | a |\n| ---: | :---: | --- |\n| 3 | 2 | 1 |\n| 6 | 5 | 4 |\n| 9 | 8 | 7 |');
+  assert.equal(moveCols(model, 0, 1, -1), false);
+  assert.equal(moveCols(model, 2, 2, 1), false);
+  assert.equal(moveCols(model, 0, 2, 1), false);
+  assert.equal(serializeTable(model), '| c | b | a |\n| ---: | :---: | --- |\n| 3 | 2 | 1 |\n| 6 | 5 | 4 |\n| 9 | 8 | 7 |');
 });
 
 test('a format command marks every selected cell that has text, and takes the marks off again', async () => {

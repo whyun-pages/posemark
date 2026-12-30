@@ -247,6 +247,35 @@ export function insertCols(model, at, cells, aligns = []) {
   return wide;
 }
 
+// `list[from..to]` changes places with the item before it (`by` < 0) or after it.
+function shift(list, from, to, by) {
+  if (by < 0) list.splice(to, 0, list.splice(from - 1, 1)[0]);
+  else list.splice(from, 0, list.splice(to + 1, 1)[0]);
+}
+
+/**
+ * Moves body rows `from`…`to` one place up (`by` < 0) or down. The header row stays where it
+ * is, and so does a row with nowhere to go. Returns whether the rows moved.
+ */
+export function moveRows(model, from, to, by) {
+  if (!by || from < 0 || to < from || to >= model.rows.length) return false;
+  if (by < 0 ? from < 1 : to > model.rows.length - 2) return false;
+  shift(model.rows, from, to, by);
+  return true;
+}
+
+/**
+ * Moves columns `from`…`to` one place left (`by` < 0) or right, their header cells and
+ * alignment with them. Returns whether the columns moved.
+ */
+export function moveCols(model, from, to, by) {
+  const n = model.header.length;
+  if (!by || from < 0 || to < from || to >= n) return false;
+  if (by < 0 ? from < 1 : to > n - 2) return false;
+  for (const list of [model.header, model.aligns, ...model.rows]) shift(list, from, to, by);
+  return true;
+}
+
 const DELIMITER_ROW = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const PIPE_ROW = /^\s*\|.*\|\s*$/;
 

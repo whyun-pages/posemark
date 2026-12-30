@@ -769,6 +769,89 @@ const cases = [
     },
   },
 
+  // ---- table: moving rows and columns
+  {
+    id: 'table-move-keys',
+    area: 'table',
+    name: 'Alt+arrow in a cell moves its row or column one place, the caret with it',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      const table = async () => (await t.state()).doc.split('\n').slice(2, 7).join('\n');
+      const at = () => js(`[document.activeElement.dataset.r + ',' + document.activeElement.dataset.c, document.activeElement.textContent]`);
+      await step(['clickCell', 1, 1]);
+      await t.key('Alt+ArrowUp');
+      const up = [await table(), await at()];
+      await t.key('Alt+ArrowUp'); // the first row stays under the header
+      const top = await table();
+      await t.key('Alt+ArrowRight');
+      const right = [await table(), await at()];
+      await t.key('Alt+ArrowRight'); // the last column has nowhere to go
+      const edge = await table();
+      await t.key('Ctrl+Z'); // one move back, not both
+      await sleep(200);
+      const undone = await table();
+      const rows = '| h0 | h1 | h2 |\n| --- | --- | --- |\n| b0 | b1 | b2 |\n| a0 | a1 | a2 |\n| c0 | c1 | c2 |';
+      const cols = '| h0 | h2 | h1 |\n| --- | --- | --- |\n| b0 | b2 | b1 |\n| a0 | a2 | a1 |\n| c0 | c2 | c1 |';
+      return same([up, top, right, edge, undone], [[rows, ['0,1', 'b1']], rows, [cols, ['0,2', 'b1']], cols, rows]);
+    },
+  },
+  {
+    id: 'table-move-selection',
+    area: 'table',
+    name: 'Alt+arrow moves the selected rows and columns, and they stay selected',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      const table = async () => (await t.state()).doc.split('\n').slice(2, 7).join('\n');
+      const at = () => js(`[document.activeElement.dataset.r + ',' + document.activeElement.dataset.c, document.activeElement.textContent]`);
+      await step(['clickCell', 1, 1]);
+      await t.handle(0, { to: 1 });
+      await t.key('Alt+ArrowDown');
+      const down = [await table(), await t.rows()];
+      await t.key('Alt+ArrowDown');
+      await t.key('Alt+ArrowRight'); // whole rows have no left or right
+      const stay = [await table(), await t.rows()];
+      await t.colHandle(0);
+      await t.key('Alt+ArrowRight');
+      const right = [await table(), await t.cols()];
+      await t.key('Delete'); // the column that moved is the one still selected
+      const rows = '| h0 | h1 | h2 |\n| --- | --- | --- |\n| c0 | c1 | c2 |\n| a0 | a1 | a2 |\n| b0 | b1 | b2 |';
+      const cols = '| h1 | h0 | h2 |\n| --- | --- | --- |\n| c1 | c0 | c2 |\n| a1 | a0 | a2 |\n| b1 | b0 | b2 |';
+      return same([down, stay, right, await table()], [[rows, [1, 2]], [rows, [1, 2]], [cols, [[1], 4]], '| h1 | h2 |\n| --- | --- |\n| c1 | c2 |\n| a1 | a2 |\n| b1 | b2 |']);
+    },
+  },
+  {
+    id: 'table-move-menu',
+    area: 'table',
+    name: 'Move up, down, left and right in the cell menu, greyed out where there is nowhere to go',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      const table = async () => (await t.state()).doc.split('\n').slice(2, 7).join('\n');
+      const at = () => js(`[document.activeElement.dataset.r + ',' + document.activeElement.dataset.c, document.activeElement.textContent]`);
+      await step(['clickCell', 1, 1]);
+      const MOVES = [['Move up', '上移'], ['Move down', '下移'], ['Move left', '左移'], ['Move right', '右移']];
+      // opens the menu on a cell, says which of the four are greyed out, then clicks one
+      const menu = async (cell, pick) => {
+        const at = await t.cellCentre(cell);
+        for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: Math.round(at.x), y: Math.round(at.y), button: 'right', clickCount: 1 });
+        await sleep(150);
+        const off = await js(`(() => {
+          const items = [...document.querySelectorAll('.md-tbl-menu:not([hidden]) button')];
+          return ${JSON.stringify(MOVES)}.map((names) => items.find((b) => names.includes(b.textContent)).disabled);
+        })()`);
+        await js(`[...document.querySelectorAll('.md-tbl-menu:not([hidden]) button')].find((b) => ${JSON.stringify(MOVES[pick])}.includes(b.textContent)).click()`);
+        await sleep(200);
+        return off;
+      };
+      const corner = await menu([0, 0], 1); // the first row goes down
+      const down = [await table(), await at()];
+      const last = await menu([2, 2], 2); // the last column goes left
+      const left = [await table(), await at()];
+      const rows = '| h0 | h1 | h2 |\n| --- | --- | --- |\n| b0 | b1 | b2 |\n| a0 | a1 | a2 |\n| c0 | c1 | c2 |';
+      const cols = '| h0 | h2 | h1 |\n| --- | --- | --- |\n| b0 | b2 | b1 |\n| a0 | a2 | a1 |\n| c0 | c2 | c1 |';
+      return same([corner, down, last, left], [[true, false, true, false], [rows, ['1,0', 'a0']], [false, true, false, true], [cols, ['2,1', 'c2']]]);
+    },
+  },
+
   // ---- table: formatting the text of a cell
   {
     id: 'table-cell-format-keys',
