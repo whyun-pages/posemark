@@ -857,20 +857,58 @@ const cases = [
     },
   },
   {
-    id: 'table-cell-format-cells',
+    id: 'table-cell-format-empty',
     area: 'table',
-    name: 'With cells selected a format command leaves the document alone',
+    name: 'A format command twice with nothing selected takes its marks away again',
     doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
     run: async (t) => {
+      const row = async () => (await sleep(300), (await t.state()).doc.split('\n')[5]);
+      await step(['clickCell', 1, 1]);
+      await t.key('End');
+      await t.run('fmt:bold');
+      const got = [await row()];
+      await t.run('fmt:bold');
+      got.push(await row());
+      await t.type('x');
+      got.push(await row());
+      return same(got, ['| b0 | b1**** | b2 |', '| b0 | b1 | b2 |', '| b0 | b1x | b2 |']);
+    },
+  },
+  {
+    id: 'table-cells-format',
+    area: 'table',
+    name: 'A format command on selected cells marks each of them, again takes the marks off, one Undo each',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    fresh: true,
+    run: async (t) => {
       const doc = (await t.state()).doc;
+      const body = async () => (await sleep(300), (await t.state()).doc.split('\n').slice(2, 7).join('\n'));
       await step(['clickCell', 0, 0]);
       await t.dragCells([0, 0], [1, 1]);
       await t.run('fmt:bold');
+      const got = [await body(), (await t.cells()).length, (await t.cell())[0].includes('md-table-edit')];
+      await t.run('fmt:bold');
+      got.push((await body(), (await t.state()).doc === doc));
+      await t.run('fmt:strike');
+      await sleep(700);
+      await t.key('Ctrl+Z');
       await sleep(300);
-      const first = (await t.state()).doc;
+      got.push((await t.state()).doc === doc);
+      await t.colHandle(2);
       await t.run('fmt:italic');
-      await sleep(300);
-      return same([first === doc, (await t.state()).doc === doc, (await t.cells()).length], [true, true, 4]);
+      got.push(await body());
+      await t.handle(2);
+      await t.run('fmt:code');
+      got.push((await body()).split('\n')[4]);
+      return same(got, [
+        '| h0 | h1 | h2 |\n| --- | --- | --- |\n| **a0** | **a1** | a2 |\n| **b0** | **b1** | b2 |\n| c0 | c1 | c2 |',
+        4,
+        true,
+        true,
+        true,
+        '| h0 | h1 | *h2* |\n| --- | --- | --- |\n| a0 | a1 | *a2* |\n| b0 | b1 | *b2* |\n| c0 | c1 | *c2* |',
+        '| `c0` | `c1` | `*c2*` |',
+      ]);
     },
   },
 

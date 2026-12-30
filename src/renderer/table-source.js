@@ -121,6 +121,89 @@ export function clearCells(model, rect) {
   return changed;
 }
 
+// The inline tokens of a Markdown parser as what opens, closes and fills: a format is `key`
+// with `nesting` 1 where it starts and -1 where it ends, everything else is content.
+const pieces = (tokens) =>
+  tokens
+    .filter((t) => t.type !== 'text' || t.content)
+    .map((t) => {
+      if (t.type === 'html_inline') {
+        const m = /^<(\/?)([a-z][\w-]*)[^>]*>$/i.exec(t.content.trim());
+        if (!m || /\/>$/.test(t.content.trim()) || /^(br|img|hr|wbr|input)$/i.test(m[2])) return { key: 'html', nesting: 0 };
+        return { key: 'html:' + m[2].toLowerCase(), nesting: m[1] ? -1 : 1 };
+      }
+      return { key: t.type.replace(/_(open|close)$/, ''), nesting: t.nesting, content: t.content };
+    });
+
+// The text of a cell without the format, when all of it has it as the parser reads it (`inline`
+// gives the inline tokens of a text); null when it has not. The marks are the ones at the two
+// ends of the text. Other formats may share those ends (`***both***`, `***first* second**` for
+// bold), but marks that only happen to stand there do not count (`**a** and **b**`), and a
+// format inside the marks of another one is not looked for.
+function unmarked(text, before, after, inline) {
+  if (text.length < before.length + after.length || !text.startsWith(before) || !text.endsWith(after)) return null;
+  const inner = text.slice(before.length, text.length - after.length);
+  const probe = pieces(inline(before + 'x' + after));
+  const got = pieces(inline(text));
+  const last = probe[probe.length - 1];
+  if (probe.length > 1 && probe[0].nesting === 1 && last.nesting === -1 && probe[0].key === last.key) {
+    // a format that opens and closes: one of those opening before any content has to be closed
+    // only after all of it
+    const { key } = last;
+    for (let i = 0; i < got.length && got[i].nesting === 1; i++) {
+      const j = got.length - 1 - i;
+      if (got[i].key !== key || j <= i || got[j].key !== key || !got.slice(j).every((p) => p.nesting === -1)) continue;
+      let depth = 0;
+      let whole = true;
+      for (let k = 0; k < j && whole; k++) {
+        depth += got[k].nesting;
+        if (k >= i && depth <= i) whole = false;
+      }
+      if (whole) return inner;
+    }
+    return null;
+  }
+  // a format that is one piece, like code: what is in it is its text, however many marks the
+  // piece was written with (``a`b``)
+  if (probe.length === 1 && probe[0].key !== 'text') {
+    if (got.length !== 1 || got[0].key !== probe[0].key) return null;
+    return typeof got[0].content === 'string' && got[0].content ? got[0].content : inner;
+  }
+  // marks the parser does not read: they are text
+  return inner.includes(before) || inner.includes(after) ? null : inner;
+}
+
+/**
+ * A format command on a rectangle of cells: the marks go around the text of every cell that
+ * has text, or come off when all of those have them already. Empty cells stay empty, and so
+ * does a cell the marks would not format (the parser, `inline`, is asked). Returns whether
+ * anything changed.
+ */
+export function formatCells(model, rect, before, after, inline) {
+  const cells = [];
+  for (let r = rect.top; r <= rect.bottom; r++) {
+    const row = rowOf(model, r);
+    for (let c = rect.left; c <= rect.right; c++) {
+      const text = String(row[c] ?? '').trim();
+      if (text) cells.push({ row, c, text, bare: unmarked(text, before, after, inline) });
+    }
+  }
+  const off = cells.length > 0 && cells.every((cell) => cell.bare !== null);
+  let changed = false;
+  for (const { row, c, text, bare } of cells) {
+    if (off) row[c] = bare;
+    else if (bare !== null) continue;
+    else {
+      // only what comes off again the same way goes on
+      const next = before + text + after;
+      if (unmarked(next, before, after, inline) === null) continue;
+      row[c] = next;
+    }
+    changed = true;
+  }
+  return changed;
+}
+
 /**
  * Writes `cells` (rows of cell texts) over the table with their top left corner at `at`. The
  * table gets the rows and columns it lacks for them. With `fill`, a rectangle of selected cells,

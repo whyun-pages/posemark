@@ -166,7 +166,9 @@ Right-click anything in the file tree for new file / new folder / rename / trash
   and columns they need, and a block smaller than the selection is repeated to fill it. `Ctrl+A` in
   a cell selects its text and, pressed again, every cell of the table (also in the menu as Select
   all cells); with cells selected, Delete rows, Delete columns and the alignment entries of the menu
-  apply to all of them. An arrow key at the end of a cell's text walks on to the next cell, and out
+  apply to all of them. The Format commands (Bold, Italic, Code…) work in a table too: on the text
+  selected in a cell, or, with cells, rows or columns selected, on the text of each of them — and
+  take their marks off again when run twice. An arrow key at the end of a cell's text walks on to the next cell, and out
   of the table above the header or below the last row. Cells show their inline Markdown rendered (`**bold**`, `` `code` ``,
   `$x^2$`, `==mark==`) while you are not typing in them, and the raw source the moment a cell takes
   focus.

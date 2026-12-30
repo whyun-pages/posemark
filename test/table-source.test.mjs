@@ -12,6 +12,7 @@ import {
   clearCells,
   pasteCells,
   insertCols,
+  formatCells,
   parseCellsText,
 } from '../src/renderer/table-source.js';
 
@@ -118,6 +119,57 @@ test('whole columns go in before a column, fitted to the rows of the table', () 
   assert.equal(insertCols(model, 0, []), 0);
   assert.equal(insertCols(model, 0, 'nope'), 0);
   assert.equal(serializeTable(model), source);
+});
+
+test('a format command marks every selected cell that has text, and takes the marks off again', async () => {
+  const { mdit } = await import('../src/renderer/markdown.js');
+  const inline = (text) => (mdit.parseInline(text, {})[0] || {}).children || [];
+  const format = (model, rect, before, after = before) => formatCells(model, rect, before, after, inline);
+  // one cell through a list of commands
+  const cell = (text, ...marks) => {
+    const model = parseTable(`| ${text} |\n| --- |\n| x |`);
+    for (const mark of marks) format(model, { top: -1, bottom: -1, left: 0, right: 0 }, ...[].concat(mark));
+    return model.header[0];
+  };
+  const source = '| a | b |\n| --- | --- |\n| 1 |  |\n| **3** | 「她」 |';
+  const model = parseTable(source);
+  assert.equal(format(model, { top: -1, bottom: 1, left: 0, right: 1 }, '**'), true);
+  // the empty cell stays empty, the bold one is left
+  assert.equal(serializeTable(model), '| **a** | **b** |\n| --- | --- |\n| **1** |  |\n| **3** | **「她」** |');
+  // all of them are bold now: the marks come off
+  assert.equal(format(model, { top: -1, bottom: 1, left: 0, right: 1 }, '**'), true);
+  assert.equal(serializeTable(model), '| a | b |\n| --- | --- |\n| 1 |  |\n| 3 | 「她」 |');
+  assert.equal(format(model, { top: 0, bottom: 0, left: 1, right: 1 }, '**'), false); // nothing but an empty cell
+
+  // each format comes off on its own, whatever else is around the same text
+  assert.equal(cell('**x**', '*'), '***x***');
+  assert.equal(cell('**x**', '*', '*'), '**x**');
+  assert.equal(cell('*y*', '**', '*'), '**y**');
+  assert.equal(cell('*y*', '**', '**'), '*y*');
+  assert.equal(cell('x', ['<u>', '</u>']), '<u>x</u>');
+  assert.equal(cell('x', ['<u>', '</u>'], ['<u>', '</u>']), 'x');
+  // a format inside the marks of another is not looked for: the command goes around all of it,
+  // and comes off again
+  assert.equal(cell('x', '~~', '**', '~~'), '~~**~~x~~**~~');
+  assert.equal(cell('x', '~~', '**', '~~', '~~'), '**~~x~~**');
+  // what highlight holds is shown as it is written, so its asterisks are text and stay
+  for (const text of ['==**x**==', '^**x**^']) {
+    assert.ok(cell(text, '**').includes(text), text);
+    assert.equal(cell(text, '**', '**'), text);
+  }
+  // code written with more marks than one loses all of them
+  assert.equal(cell('``a`b``', '`'), 'a`b');
+  assert.equal(cell('a`b', '`'), 'a`b');
+  assert.equal(cell('*c2*', '`'), '`*c2*`');
+  assert.equal(cell('*c2*', '`', '`'), '*c2*');
+  // a format on part of the text is not the format of the cell
+  assert.equal(cell('*first* second', '**'), '***first* second**');
+  assert.equal(cell('*first* second', '**', '**'), '*first* second');
+  assert.equal(cell('first *second*', '**', '**'), 'first *second*');
+  assert.equal(cell('**a** and **b**', '**', '**'), '**a** and **b**');
+  assert.equal(cell('**a**b**c**', '**', '**'), '**a**b**c**');
+  assert.equal(cell('one<br>two', '**'), '**one<br>two**');
+  assert.equal(cell('one<br>two', '**', '**'), 'one<br>two');
 });
 
 test('pasted cells overwrite from their corner, and the table grows to hold them', () => {
