@@ -284,6 +284,8 @@ module.exports = {
   'Move down': '下移',
   'Move left': '左移',
   'Move right': '右移',
+  'Sort ascending': '升序排序',
+  'Sort descending': '降序排序',
   'Align left': '左对齐',
   'Align center': '居中',
   'Align right': '右对齐',
