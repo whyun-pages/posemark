@@ -22,6 +22,8 @@ import {
   pasteCells,
   formatCells,
   insertCols,
+  moveRows,
+  moveCols,
   parseCellsText,
 } from './table-source.js';
 import { createBlockHeader, createDiagramHeader, languageLabel, openImageViewer } from './block-header.js';
@@ -872,6 +874,7 @@ export class EditableTableWidget extends WidgetType {
       return out.replace(/\u00a0/g, ' ');
     };
 
+    const MAC = /Mac/i.test(navigator.platform);
     const ARROWS = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
 
     // Whether the moving end of the text selection in a cell has nowhere to go that way: no
@@ -1039,6 +1042,12 @@ export class EditableTableWidget extends WidgetType {
           }
           commit();
           selectAll();
+        } else if (e.altKey && !mod && !e.shiftKey && ARROWS[e.key] && !MAC) {
+          // Alt+arrow moves the row of the cell up or down, or its column left or right. On a
+          // Mac these keys walk the text by words and paragraphs, so there it takes the menu.
+          e.preventDefault();
+          commit();
+          moveBy(ARROWS[e.key][0], ARROWS[e.key][1], r, c);
         } else if (!e.shiftKey && !mod && !e.altKey && ARROWS[e.key] && atEdge(cell, e.key)) {
           // An arrow with nowhere left to go in the text walks on to the next cell: sideways in
           // reading order, up and down in the column. Past the first and last row it leaves the
@@ -1388,6 +1397,10 @@ export class EditableTableWidget extends WidgetType {
       else if (key === 'escape' || key === 'enter') {
         clearSel();
         focusCell(state.last.r, state.last.c, true);
+      } else if (move && e.altKey && !mod && !e.shiftKey) {
+        // Alt+arrow moves what is selected: rows up and down, columns left and right
+        if (sel.rows ? move[1] : sel.cols && move[0]) return;
+        moveBy(move[0], move[1]);
       } else if (move && sel.cols) {
         if (!move[1]) return; // whole columns have no up or down
         const head = Math.max(0, Math.min(colsOf() - 1, sel.head.c + move[1]));
@@ -1630,6 +1643,31 @@ export class EditableTableWidget extends WidgetType {
       commit();
       focusCell(state.last.r, c, true);
     }
+    // Rows one place up or down (`dr`), or columns one place left or right (`dc`): those of the
+    // selection, or else the row and column of the cell. What is selected stays selected, and
+    // the caret stays in its cell.
+    function moveBy(dr, dc, r = state.last.r, c = state.last.c) {
+      const box = sel ? rect() : null;
+      const rows = box && !sel.cols ? { from: box.top, to: box.bottom } : { from: r, to: r };
+      const cols = box && !sel.rows ? { from: box.left, to: box.right } : { from: c, to: c };
+      commit();
+      if (!(dr ? moveRows(model, rows.from, rows.to, dr) : moveCols(model, cols.from, cols.to, dc))) return;
+      const held = sel;
+      // written before the cells are drawn again: the cell that loses the focus there writes too,
+      // and that would not be an undo step of its own
+      commit({ annotations: isolateHistory.of('full'), userEvent: 'move' });
+      render();
+      if (!held) {
+        focusCell(r + dr, c + dc, true);
+        return;
+      }
+      // whole rows have no columns to move with, and whole columns no rows: those stay put
+      const went = dr ? !held.cols : !held.rows;
+      const at = (p) => (went ? { r: p.r + dr, c: p.c + dc } : p);
+      state.last = { r: state.last.r + (went || held.rows ? 0 : dr), c: state.last.c + (went || held.cols ? 0 : dc) };
+      select(at(held.anchor), at(held.head), held.rows, held.cols);
+      reveal(dr ? table.rows[sel.head.r + 1] : cellEl(state.last.r, sel.head.c));
+    }
 
     // ---- row / column menu ----------------------------------------------
     const menu = document.createElement('div');
@@ -1689,11 +1727,16 @@ export class EditableTableWidget extends WidgetType {
       if (picked && Math.max(0, picked.from) < picked.to) add('Delete selected rows', deleteRows);
       else if (picked) add('Delete row', deleteRows, picked.to < 0);
       else add('Delete row', () => deleteRow(r), r < 0 || model.rows.length <= 1);
+      const span = picked || { from: r, to: r };
+      add('Move up', () => moveBy(-1, 0, r, c), span.from < 1);
+      add('Move down', () => moveBy(1, 0, r, c), span.from < 0 || span.to >= model.rows.length - 1);
       sep();
       add('Column left', () => insertCol(cols.from));
       add('Column right', () => insertCol(cols.to + 1));
       if (cols.to > cols.from) add('Delete selected columns', () => deleteCols(cols.from, cols.to), cols.to - cols.from + 1 >= colsOf());
       else add('Delete column', () => deleteCol(cols.from), colsOf() <= 1);
+      add('Move left', () => moveBy(0, -1, r, c), cols.from < 1);
+      add('Move right', () => moveBy(0, 1, r, c), cols.to >= colsOf() - 1);
       sep();
       const aligned = (a) => model.aligns.slice(cols.from, cols.to + 1).every((x) => x === a);
       add('Align left', () => setAlign(cols.from, 'left', cols.to), false, aligned('left'));

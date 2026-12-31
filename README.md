@@ -156,6 +156,9 @@ Right-click anything in the file tree for new file / new folder / rename / trash
   Markdown, delimiter row included. Hover a row for its handle: click it to select the row, drag or
   `Shift`+click for more, then copy, cut or `Delete` them; rows cut or copied paste back as rows. A handle above each column
   does the same for whole columns, which paste back as columns to the right of the column you are in.
+  Move up / Move down / Move left / Move right in the same menu, or `Alt`+arrows, move the selected rows
+  or columns one place over, or the row and column of the cell you are in (on macOS the keys work once
+  rows or columns are selected).
   **Drag from one cell to another to select the block of cells between them** (a drag that stays inside
   one cell still selects text); `Shift`+click or `Shift`+arrows extend the block, a triple click takes
   a single cell, and a drag held at the edge of the table scrolls on. `Delete` empties the selected
