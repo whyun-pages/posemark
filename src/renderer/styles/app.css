@@ -264,6 +264,15 @@ body.resizing { cursor: col-resize; user-select: none; }
 .quick-name { font-weight: 550; }
 .quick-path { font-size: 11px; color: var(--fg-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* the size of a new table: a grid to point at, its top row the header */
+.modal-box.table-size { width: auto; padding: 14px 16px 12px; outline: none; }
+.table-size-label { margin-bottom: 10px; font-size: 14px; font-weight: 550; text-align: center; font-variant-numeric: tabular-nums; }
+.table-size-grid { display: grid; grid-template-columns: repeat(10, 24px); gap: 3px; }
+.table-size-cell { height: 18px; border: 1px solid var(--border); border-radius: 3px; cursor: pointer; }
+.table-size-cell.head { border-bottom-width: 3px; }
+.table-size-cell.on { background: var(--accent-soft); border-color: var(--accent); }
+.table-size-hint { width: 0; min-width: 100%; margin-top: 10px; font-size: 11px; line-height: 1.5; color: var(--fg-faint); text-align: center; }
+
 /* preferences modal: scroll inside the body instead of clipping the last row */
 .modal { overflow: auto; }
 .prefs {

@@ -147,7 +147,9 @@ Right-click anything in the file tree for new file / new folder / rename / trash
   language (```` ```js {2,4-6} ````) highlights those lines
 - Putting the caret inside a fence un-renders it to source **with the code still syntax-highlighted**
   (JS/TS, Python, JSON via CodeMirror's language parsers; everything else falls back to our palette)
-- GFM tables rendered as real tables that **open as an editable grid when you click or put the caret in them**:
+- GFM tables rendered as real tables that **open as an editable grid when you click or put the caret in them**.
+  Paragraph › Table (`Ctrl+T`) asks for the size first: point at a grid and click, or set it with the arrow keys
+  and press `Enter` (3 columns and 2 rows to begin with, up to 10 × 8). In the grid:
   type into a cell, `Tab` / `Shift-Tab` walks the cells, `Enter` jumps down a row, `Tab` on the last cell
   appends a row, `Esc` drops the caret out below the table. Every keystroke is written back to the
   Markdown source (pipes escaped), and `Ctrl+Z` inside a cell undoes the edit. Right-click any cell
