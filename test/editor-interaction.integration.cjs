@@ -852,6 +852,55 @@ const cases = [
     },
   },
 
+  // ---- table: the size of a new table
+  {
+    id: 'table-insert-size-keys',
+    area: 'table',
+    name: 'The Table command asks for a size: Esc inserts nothing, arrows change it, Enter inserts the table',
+    doc: `intro\n\n${CARET}`,
+    run: async (t) => {
+      const shown = () => js(`[!document.querySelector('#table-size').hidden, document.querySelector('#table-size-label').textContent, document.querySelectorAll('#table-size-grid .on').length]`);
+      await t.run('para:table');
+      await sleep(150);
+      const first = await shown();
+      await t.key('Escape');
+      await sleep(100);
+      const escaped = [(await shown())[0], (await t.state()).doc];
+      await t.run('para:table');
+      await sleep(150);
+      await t.key('ArrowRight');
+      await t.key('ArrowDown');
+      await t.key('ArrowUp');
+      await t.key('ArrowUp');
+      await t.key('ArrowUp'); // one row under the header is the least
+      const sized = await shown();
+      await t.key('Enter');
+      await sleep(200);
+      return same(
+        [first, escaped, sized, (await shown())[0], (await t.state()).doc],
+        [[true, '3 × 2', 9], [false, 'intro\n\n'], [true, '4 × 1', 8], false, 'intro\n\n| Column 1 | Column 2 | Column 3 | Column 4 |\n| --- | --- | --- | --- |\n|  |  |  |  |'],
+      );
+    },
+  },
+  {
+    id: 'table-insert-size-click',
+    area: 'table',
+    name: 'Pointing at the grid shows the size, a click inserts a table of it',
+    doc: `intro\n\n${CARET}`,
+    run: async (t) => {
+      await t.run('para:table');
+      await sleep(150);
+      const at = await centreOf('#table-size-grid [data-r="3"][data-c="1"]');
+      win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(at.x), y: Math.round(at.y) });
+      await sleep(120);
+      const label = await js(`document.querySelector('#table-size-label').textContent`);
+      await t.click(at.x, at.y);
+      await sleep(200);
+      const open = await js(`!document.querySelector('#table-size').hidden`);
+      return same([label, open, (await t.state()).doc], ['2 × 3', false, 'intro\n\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n|  |  |\n|  |  |']);
+    },
+  },
+
   // ---- table: sorting by a column
   {
     id: 'table-sort-menu',

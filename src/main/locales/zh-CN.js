@@ -169,6 +169,7 @@ module.exports = {
   'Word count (Ctrl+Shift+W)': '字数统计 (Ctrl+Shift+W)',
   'Search by file name': '按文件名搜索',
   'Go to line…': '跳转到行…',
+  'Columns × rows under the header. Click a square, or use the arrow keys and Enter.': '列数 × 表头下面的行数。点击方格，或用方向键调整后按回车。',
   'Unsaved drafts': '未保存的草稿',
   'Backups of documents that were still unsaved when Posemark last closed': 'Posemark 上次关闭时仍未保存的文档备份',
   'Discard All': '全部丢弃',

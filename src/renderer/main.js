@@ -3073,6 +3073,44 @@ function flashMessage(text) {
 // ---------------------------------------------------------------------------
 // menu commands
 // ---------------------------------------------------------------------------
+// ---- the size of a new table ---------------------------------------------
+// A grid to point at: its top row stands for the header, the rows under it for the rows of the
+// table. The table goes in on a click or on Enter.
+const TABLE_GRID = { cols: 10, rows: 8 };
+let tableSize = { cols: 3, rows: 2 };
+
+function showTableSize(cols, rows) {
+  tableSize = { cols: Math.max(1, Math.min(TABLE_GRID.cols, cols)), rows: Math.max(1, Math.min(TABLE_GRID.rows, rows)) };
+  for (const cell of $('#table-size-grid').children) {
+    cell.classList.toggle('on', Number(cell.dataset.c) < tableSize.cols && Number(cell.dataset.r) <= tableSize.rows);
+  }
+  $('#table-size-label').textContent = `${tableSize.cols} × ${tableSize.rows}`;
+}
+
+function openTableSize() {
+  const grid = $('#table-size-grid');
+  if (!grid.children.length) {
+    for (let r = 0; r <= TABLE_GRID.rows; r++) {
+      for (let c = 0; c < TABLE_GRID.cols; c++) {
+        const cell = document.createElement('div');
+        cell.className = 'table-size-cell' + (r ? '' : ' head');
+        cell.dataset.r = r;
+        cell.dataset.c = c;
+        grid.appendChild(cell);
+      }
+    }
+  }
+  showTableSize(3, 2);
+  $('#table-size').hidden = false;
+  $('#table-size-box').focus();
+}
+
+function closeTableSize(insert) {
+  $('#table-size').hidden = true;
+  if (insert) insertTable(S.view, tableSize.cols, tableSize.rows);
+  else S.view.focus();
+}
+
 // Marks around the selection: in the cell of a table being edited, or else in the document.
 const wrapText = (before, after = before) => formatTableCell(before, after) || toggleWrap(S.view, before, after);
 
@@ -3172,7 +3210,7 @@ const commands = {
   'para:ul': () => toggleList(S.view, '- '),
   'para:ol': () => toggleList(S.view, '1. '),
   'para:task': () => toggleTask(S.view),
-  'para:table': () => insertTable(S.view),
+  'para:table': openTableSize,
   'para:code': () => insertCodeFence(S.view),
   'para:codeMermaid': () => insertCodeFence(S.view, 'mermaid'),
   'para:mathBlock': () => insertMathBlock(S.view),
@@ -4409,6 +4447,25 @@ async function boot() {
       gotoLine(S.view, parseInt(e.target.value, 10) || 1);
       $('#goto-line').hidden = true;
     } else if (e.key === 'Escape') $('#goto-line').hidden = true;
+  });
+  $('#table-size-grid').addEventListener('mouseover', (e) => {
+    const cell = e.target.closest('.table-size-cell');
+    if (cell) showTableSize(Number(cell.dataset.c) + 1, Number(cell.dataset.r)); // the header row alone still has a row under it
+  });
+  $('#table-size-grid').addEventListener('click', (e) => {
+    if (e.target.closest('.table-size-cell')) closeTableSize(true);
+  });
+  $('#table-size').addEventListener('mousedown', (e) => {
+    if (e.target.id === 'table-size') closeTableSize(false);
+  });
+  $('#table-size').addEventListener('keydown', (e) => {
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (step) showTableSize(tableSize.cols + step[0], tableSize.rows + step[1]);
+    else if (e.key === 'Enter') closeTableSize(true);
+    else if (e.key === 'Escape') closeTableSize(false);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
   });
   initResizer();
 

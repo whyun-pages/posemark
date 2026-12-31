@@ -890,8 +890,12 @@ export function insertBlock(view, text, cursorOffset = null) {
   view.focus();
 }
 
-export function insertTable(view) {
-  insertBlock(view, '| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |');
+// A table of `cols` columns with `rows` empty rows under its header.
+export function insertTable(view, cols = 3, rows = 2) {
+  const line = (cell) => `| ${Array.from({ length: Math.max(1, cols) }, (_, i) => cell(i)).join(' | ')} |`;
+  const lines = [line((i) => `Column ${i + 1}`), line(() => '---')];
+  for (let r = 0; r < Math.max(1, rows); r++) lines.push(line(() => ''));
+  insertBlock(view, lines.join('\n'));
 }
 
 export function insertCodeFence(view, lang = '') {
