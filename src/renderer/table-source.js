@@ -276,6 +276,43 @@ export function moveCols(model, from, to, by) {
   return true;
 }
 
+// A cell that reads as a number: digits with or without thousands separators, a decimal part,
+// a sign, a currency sign before it or a percent sign after it.
+const NUMBER = /^[-+]?[$¥€£]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?%?$|^[-+]?[$¥€£]?\.\d+%?$/;
+
+function numberOf(text) {
+  if (!NUMBER.test(text)) return null;
+  return Number(text.replace(/[,$¥€£%]/g, ''));
+}
+
+/**
+ * Sorts the body rows by column `col`, ascending or with `desc` descending. Numbers compare as
+ * numbers and come before text, text compares the way the reader's language orders it, and
+ * empty cells go last either way. Rows that compare equal keep their order. `shown` gives the
+ * text a cell is compared by (its text without the Markdown marks, say). Returns where each
+ * row came from, or null when the rows were in that order already.
+ */
+export function sortRows(model, col, desc = false, shown = (text) => text) {
+  if (col < 0 || col >= model.header.length) return null;
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  const keys = model.rows.map((row, i) => {
+    const text = String(shown(String(row[col] ?? '')) ?? '').trim();
+    return { i, text, number: numberOf(text) };
+  });
+  const rank = (k) => (k.text === '' ? 2 : k.number === null ? 1 : 0);
+  keys.sort((a, b) => {
+    if (rank(a) !== rank(b)) return rank(a) - rank(b); // not turned round by `desc`: empty stays last
+    let d = 0;
+    if (rank(a) === 0) d = a.number - b.number;
+    else if (rank(a) === 1) d = collator.compare(a.text, b.text);
+    return (desc ? -d : d) || a.i - b.i;
+  });
+  const order = keys.map((k) => k.i);
+  if (order.every((from, i) => from === i)) return null;
+  model.rows = order.map((from) => model.rows[from]);
+  return order;
+}
+
 const DELIMITER_ROW = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const PIPE_ROW = /^\s*\|.*\|\s*$/;
 

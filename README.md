@@ -158,7 +158,8 @@ Right-click anything in the file tree for new file / new folder / rename / trash
   does the same for whole columns, which paste back as columns to the right of the column you are in.
   Move up / Move down / Move left / Move right in the same menu, or `Alt`+arrows, move the selected rows
   or columns one place over, or the row and column of the cell you are in (on macOS the keys work once
-  rows or columns are selected).
+  rows or columns are selected). Sort ascending / Sort descending order the rows by the column you are in:
+  numbers as numbers, empty cells last, the header row in place.
   **Drag from one cell to another to select the block of cells between them** (a drag that stays inside
   one cell still selects text); `Shift`+click or `Shift`+arrows extend the block, a triple click takes
   a single cell, and a drag held at the edge of the table scrolls on. `Delete` empties the selected

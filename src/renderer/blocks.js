@@ -24,6 +24,7 @@ import {
   insertCols,
   moveRows,
   moveCols,
+  sortRows,
   parseCellsText,
 } from './table-source.js';
 import { createBlockHeader, createDiagramHeader, languageLabel, openImageViewer } from './block-header.js';
@@ -1668,6 +1669,23 @@ export class EditableTableWidget extends WidgetType {
       select(at(held.anchor), at(held.head), held.rows, held.cols);
       reveal(dr ? table.rows[sel.head.r + 1] : cellEl(state.last.r, sel.head.c));
     }
+    // The body rows in the order of column `c`, by the text its cells show. The caret goes with
+    // its row; selected columns stay selected.
+    function sortBy(c, desc, r = state.last.r) {
+      commit();
+      const probe = document.createElement('div');
+      const shown = (text) => {
+        probe.innerHTML = inlineHtml(text);
+        return probe.textContent;
+      };
+      const order = sortRows(model, c, desc, shown);
+      if (!order) return;
+      const held = sel && sel.cols ? sel : null;
+      commit({ annotations: isolateHistory.of('full'), userEvent: 'input.sort' }); // before the redraw, as in moveBy
+      render();
+      if (held) select(held.anchor, held.head, false, true);
+      else focusCell(r < 0 ? r : order.indexOf(r), c, true);
+    }
 
     // ---- row / column menu ----------------------------------------------
     const menu = document.createElement('div');
@@ -1737,6 +1755,9 @@ export class EditableTableWidget extends WidgetType {
       else add('Delete column', () => deleteCol(cols.from), colsOf() <= 1);
       add('Move left', () => moveBy(0, -1, r, c), cols.from < 1);
       add('Move right', () => moveBy(0, 1, r, c), cols.to >= colsOf() - 1);
+      // by one column: several have no single order to give
+      add('Sort ascending', () => sortBy(cols.from, false, r), cols.to > cols.from || model.rows.length < 2);
+      add('Sort descending', () => sortBy(cols.from, true, r), cols.to > cols.from || model.rows.length < 2);
       sep();
       const aligned = (a) => model.aligns.slice(cols.from, cols.to + 1).every((x) => x === a);
       add('Align left', () => setAlign(cols.from, 'left', cols.to), false, aligned('left'));

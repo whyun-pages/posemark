@@ -14,6 +14,7 @@ import {
   insertCols,
   moveRows,
   moveCols,
+  sortRows,
   formatCells,
   parseCellsText,
 } from '../src/renderer/table-source.js';
@@ -148,6 +149,43 @@ test('rows and columns move one place over, and stay when there is nowhere to go
   assert.equal(moveCols(model, 2, 2, 1), false);
   assert.equal(moveCols(model, 0, 2, 1), false);
   assert.equal(serializeTable(model), '| c | b | a |\n| ---: | :---: | --- |\n| 3 | 2 | 1 |\n| 6 | 5 | 4 |\n| 9 | 8 | 7 |');
+});
+
+test('rows sort by a column: numbers as numbers, empty cells last, equal rows in their order', () => {
+  const table = (...cells) => parseTable(`| k | n |\n| --- | --- |\n${cells.map((cell, i) => `| ${cell} | r${i} |`).join('\n')}`);
+  const col = (model, c = 0) => model.rows.map((row) => row[c]).join(' ');
+  let model = table('10', '9', '100', '-2.5', '1,200');
+  assert.deepEqual(sortRows(model, 0), [3, 1, 0, 2, 4]);
+  assert.equal(col(model), '-2.5 9 10 100 1,200');
+  assert.equal(col(model, 1), 'r3 r1 r0 r2 r4'); // whole rows move
+  assert.equal(sortRows(model, 0), null); // already in order
+  assert.ok(sortRows(model, 0, true));
+  assert.equal(col(model), '1,200 100 10 9 -2.5');
+  assert.deepEqual(model.header, ['k', 'n']);
+
+  // numbers before text, empty cells last in both directions
+  model = table('pear', '', '3', 'Apple', '20%', 'apple');
+  sortRows(model, 0);
+  assert.equal(model.rows.map((row) => row[0] || '-').join(' '), '3 20% Apple apple pear -');
+  sortRows(model, 0, true);
+  assert.equal(model.rows.map((row) => row[0] || '-').join(' '), '20% 3 pear Apple apple -');
+  // text with digits in it reads the digits as a number
+  model = table('item 10', 'item 9', 'item 1');
+  sortRows(model, 0);
+  assert.equal(col(model), 'item 1 item 9 item 10');
+  // equal keys keep their order, descending too
+  model = table('b', 'a', 'b', 'a');
+  sortRows(model, 0);
+  assert.equal(col(model, 1), 'r1 r3 r0 r2');
+  model = table('b', 'a', 'b', 'a');
+  sortRows(model, 0, true);
+  assert.equal(col(model, 1), 'r0 r2 r1 r3');
+  // compared by what `shown` makes of the cell
+  model = table('**b**', '*a*', 'c');
+  sortRows(model, 0, false, (text) => text.replace(/\*/g, ''));
+  assert.equal(col(model), '*a* **b** c');
+  assert.equal(sortRows(model, 5), null);
+  assert.equal(sortRows(model, -1), null);
 });
 
 test('a format command marks every selected cell that has text, and takes the marks off again', async () => {

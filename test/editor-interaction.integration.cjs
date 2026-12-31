@@ -852,6 +852,40 @@ const cases = [
     },
   },
 
+  // ---- table: sorting by a column
+  {
+    id: 'table-sort-menu',
+    area: 'table',
+    name: 'Sort ascending and descending in the cell menu order the rows by that column, one undo step each',
+    doc: `intro${CARET}\n\n| name | n |\n| --- | ---: |\n| **pear** | 10 |\n| apple | 9 |\n| fig |  |\n| *kiwi* | 100 |\n\nend`,
+    run: async (t) => {
+      const rows = async () => (await t.state()).doc.split('\n').slice(4, 8).map((line) => line.split('|')[1].trim()).join(' ');
+      const at = () => js(`[document.activeElement.dataset.r + ',' + document.activeElement.dataset.c, document.activeElement.textContent]`);
+      await step(['clickCell', 1, 1]);
+      const menu = async (cell, labels) => {
+        const p = await t.cellCentre(cell);
+        for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: Math.round(p.x), y: Math.round(p.y), button: 'right', clickCount: 1 });
+        await sleep(150);
+        await js(`[...document.querySelectorAll('.md-tbl-menu:not([hidden]) button')].find((b) => ${JSON.stringify(labels)}.includes(b.textContent)).click()`);
+        await sleep(200);
+      };
+      await menu([0, 1], ['Sort ascending', '升序排序']); // numbers as numbers, the empty cell last
+      const up = [await rows(), await at()];
+      await menu([0, 1], ['Sort descending', '降序排序']);
+      const down = await rows();
+      await menu([3, 0], ['Sort ascending', '升序排序']); // by the text, not by its marks
+      const names = [await rows(), await at()];
+      await t.key('Ctrl+Z');
+      await sleep(200);
+      const undone = await rows();
+      const head = (await t.state()).doc.split('\n').slice(2, 4).join('\n');
+      return same(
+        [up, down, names, undone, head],
+        [['apple **pear** *kiwi* fig', ['1,1', '10']], '*kiwi* **pear** apple fig', ['apple fig *kiwi* **pear**', ['1,0', 'fig']], '*kiwi* **pear** apple fig', '| name | n |\n| --- | ---: |'],
+      );
+    },
+  },
+
   // ---- table: formatting the text of a cell
   {
     id: 'table-cell-format-keys',
