@@ -1,5 +1,6 @@
 // Markdown rendering used for HTML export, copy-as-HTML and inline table rendering.
 import MarkdownIt from 'markdown-it';
+import { tableWidths } from './table-source.js';
 import { full as emojiPlugin } from 'markdown-it-emoji';
 import katex from 'katex';
 import { fromHighlighter } from '@shikijs/markdown-it/core';
@@ -293,6 +294,34 @@ mdit.block.ruler.before('fence', 'math_block_bracket', (state, startLine, _endLi
   token.content = [firstLine, ...rangeLines(state, startLine + 1, next), lastLine].join('\n').trim();
   token.map = [startLine, state.line];
   token.markup = '\\[';
+  return true;
+});
+
+// Column widths a table's delimiter row asks for (see tableWidths): on the table and its header
+// cells, so the preview, the exports and the editor's own tables all show them.
+mdit.core.ruler.after('block', 'posemark_table_widths', (state) => {
+  const lines = state.src.split('\n');
+  const style = (token, css) => {
+    const was = token.attrGet('style');
+    token.attrSet('style', was ? was.replace(/;?\s*$/, ';') + css : css);
+  };
+  state.tokens.forEach((open, i) => {
+    if (open.type !== 'table_open' || !open.map) return;
+    // a table in a quote or a list item has their marks before each of its lines, and the mark
+    // of the item itself before the first
+    const source = lines
+      .slice(open.map[0], open.map[1])
+      .map((line, n) => line.replace(n ? /^[\s>]*/ : /^[\s>]*(?:(?:[-+*]|\d+[.)])\s+[\s>]*)*/, ''))
+      .filter((line) => line.trim());
+    const widths = tableWidths(source);
+    if (!widths) return;
+    const sum = widths.reduce((a, b) => a + b, 0);
+    style(open, `width:${Math.min(100, sum)}%;table-layout:fixed;overflow-wrap:anywhere`);
+    let c = 0;
+    for (let j = i + 1; j < state.tokens.length && state.tokens[j].type !== 'thead_close'; j++) {
+      if (state.tokens[j].type === 'th_open') style(state.tokens[j], `width:${+(((widths[c++] || 0) / sum) * 100).toFixed(2)}%`);
+    }
+  });
   return true;
 });
 

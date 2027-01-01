@@ -287,6 +287,7 @@ module.exports = {
   'Move right': '右移',
   'Sort ascending': '升序排序',
   'Sort descending': '降序排序',
+  'Reset column widths': '恢复默认列宽',
   'Align left': '左对齐',
   'Align center': '居中',
   'Align right': '右对齐',

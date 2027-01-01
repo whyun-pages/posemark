@@ -26,6 +26,8 @@ import {
   moveCols,
   moveRowsTo,
   moveColsTo,
+  fitWidths,
+  MIN_WIDTH,
   sortRows,
   parseCellsText,
 } from './table-source.js';
@@ -1112,6 +1114,17 @@ export class EditableTableWidget extends WidgetType {
     table.appendChild(thead);
     table.appendChild(tbody);
 
+    // The widths the delimiter row gives the columns, as percentages of the text width: on the
+    // table and its header cells, the way the rendered table has them.
+    function applyWidths() {
+      const widths = model.widths;
+      const sum = widths ? widths.reduce((a, b) => a + b, 0) : 0;
+      table.style.width = widths ? Math.min(100, sum) + '%' : '';
+      table.style.tableLayout = widths ? 'fixed' : '';
+      table.style.overflowWrap = widths ? 'anywhere' : '';
+      const head = table.rows[0];
+      if (head) [...head.cells].forEach((cell, c) => (cell.style.width = widths ? ((widths[c] || 0) / sum) * 100 + '%' : ''));
+    }
     function render() {
       clearSel();
       state.hit = null;
@@ -1126,6 +1139,7 @@ export class EditableTableWidget extends WidgetType {
         for (let c = 0; c < n; c++) tr.appendChild(makeCell(r, c, false));
         tbody.appendChild(tr);
       }
+      applyWidths();
     }
     render();
 
@@ -1523,6 +1537,87 @@ export class EditableTableWidget extends WidgetType {
     };
     let pointer = null; // where the mouse is, while it drags over rows, columns or cells
     let scroller = 0;
+    // ---- column widths ----------------------------------------------------
+    // A grip on the right edge of the column the mouse is at the edge of. Dragging it sets the
+    // width of that column; the others keep theirs, so the table grows and shrinks with it.
+    const resizer = document.createElement('div');
+    resizer.className = 'md-col-resizer';
+    resizer.hidden = true;
+    wrap.appendChild(resizer);
+    let resizing = null;
+    const placeResizer = (c) => {
+      const box = table.rows[0].cells[c].getBoundingClientRect();
+      const host = wrap.getBoundingClientRect();
+      const all = table.getBoundingClientRect();
+      resizer.dataset.c = String(c);
+      resizer.style.left = box.right - host.left + wrap.scrollLeft - 5 + 'px';
+      resizer.style.top = all.top - host.top + wrap.scrollTop + 'px';
+      resizer.style.height = all.height + 'px';
+      resizer.hidden = false;
+    };
+    wrap.addEventListener('mousemove', (e) => {
+      if (resizing || resizer.contains(e.target)) return;
+      if (e.buttons & 1) {
+        resizer.hidden = true;
+        return;
+      }
+      const all = table.getBoundingClientRect();
+      const inside = e.clientY >= all.top && e.clientY <= all.bottom;
+      const c = inside ? [...table.rows[0].cells].findIndex((cell) => Math.abs(e.clientX - cell.getBoundingClientRect().right) <= 4) : -1;
+      if (c < 0) resizer.hidden = true;
+      else placeResizer(c);
+    });
+    wrap.addEventListener('mouseleave', () => {
+      if (!resizing) resizer.hidden = true;
+    });
+    resizer.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      commit();
+      const full = wrap.clientWidth;
+      const all = table.getBoundingClientRect();
+      const host = wrap.getBoundingClientRect();
+      const sum = model.widths ? model.widths.reduce((a, b) => a + b, 0) : 0;
+      // the widths the table has: those written, or else the ones it is shown at
+      const start = model.widths && sum <= 100
+        ? model.widths.slice()
+        : [...table.rows[0].cells].map((cell) => Math.max(MIN_WIDTH, Math.round((cell.getBoundingClientRect().width / full) * 100)));
+      while (start.reduce((a, b) => a + b, 0) > 100) start[start.indexOf(Math.max(...start))]--;
+      resizing = {
+        c: Number(resizer.dataset.c),
+        x: e.clientX,
+        full,
+        start,
+        was: model.widths,
+        // a table in the middle of the text grows to both sides: its edge follows the mouse at half the pace
+        pace: Math.abs(all.left - host.left - (host.right - all.right)) < 2 ? 2 : 1,
+      };
+      wrap.classList.add('md-resizing');
+    });
+    const resizeTo = (x) => {
+      const { c, start, full, pace } = resizing;
+      const rest = start.reduce((a, b) => a + b, 0) - start[c];
+      const want = start[c] + Math.round((((x - resizing.x) * pace) / full) * 100);
+      model.widths = start.slice();
+      model.widths[c] = Math.max(MIN_WIDTH, Math.min(100 - rest, want));
+      applyWidths();
+      placeResizer(c);
+    };
+    const endResize = () => {
+      resizing = null;
+      wrap.classList.remove('md-resizing');
+      resizer.hidden = true;
+      commit({ annotations: isolateHistory.of('full'), userEvent: 'input.resize' });
+    };
+    // Back to columns as wide as their text asks.
+    const resetWidths = () => {
+      commit();
+      model.widths = null;
+      applyWidths();
+      commit({ annotations: isolateHistory.of('full'), userEvent: 'input.resize' });
+    };
+
     // A line where the rows or columns held by their handle would go.
     const dropLine = document.createElement('div');
     dropLine.className = 'md-drop-line';
@@ -1605,6 +1700,11 @@ export class EditableTableWidget extends WidgetType {
       scroller = requestAnimationFrame(edgeScroll);
     };
     const onDrag = (e) => {
+      if (resizing) {
+        if (e.buttons & 1) resizeTo(e.clientX);
+        else endResize();
+        return;
+      }
       if (!dragging && !colDrag && !press) return;
       if (!(e.buttons & 1)) {
         showDrop(null);
@@ -1645,6 +1745,7 @@ export class EditableTableWidget extends WidgetType {
       else selectRows(start, start + box.bottom - box.top);
     };
     const onDragEnd = () => {
+      if (resizing) endResize();
       if (dragging || colDrag) dropHeld();
       dragging = false;
       colDrag = false;
@@ -1677,6 +1778,7 @@ export class EditableTableWidget extends WidgetType {
     }
     function insertCol(at) {
       const i = Math.max(0, Math.min(at, colsOf()));
+      fitWidths(model, i, 1);
       model.header.splice(i, 0, '');
       model.aligns.splice(i, 0, '');
       model.rows.forEach((row) => row.splice(i, 0, ''));
@@ -1686,6 +1788,7 @@ export class EditableTableWidget extends WidgetType {
     }
     function deleteCol(c) {
       if (colsOf() <= 1) return;
+      fitWidths(model, c, -1);
       model.header.splice(c, 1);
       model.aligns.splice(c, 1);
       model.rows.forEach((row) => row.splice(c, 1));
@@ -1700,6 +1803,7 @@ export class EditableTableWidget extends WidgetType {
       const n = Math.min(to - from + 1, colsOf() - 1);
       if (n <= 0 && !(all && wipe)) return;
       commit();
+      fitWidths(model, from, -n);
       model.header.splice(from, n);
       model.aligns.splice(from, n);
       model.rows.forEach((row) => row.splice(from, n));
@@ -1831,6 +1935,7 @@ export class EditableTableWidget extends WidgetType {
       // by one column: several have no single order to give
       add('Sort ascending', () => sortBy(cols.from, false, r), cols.to > cols.from || model.rows.length < 2);
       add('Sort descending', () => sortBy(cols.from, true, r), cols.to > cols.from || model.rows.length < 2);
+      add('Reset column widths', resetWidths, !model.widths);
       sep();
       const aligned = (a) => model.aligns.slice(cols.from, cols.to + 1).every((x) => x === a);
       add('Align left', () => setAlign(cols.from, 'left', cols.to), false, aligned('left'));
