@@ -24,6 +24,8 @@ import {
   insertCols,
   moveRows,
   moveCols,
+  moveRowsTo,
+  moveColsTo,
   sortRows,
   parseCellsText,
 } from './table-source.js';
@@ -540,7 +542,7 @@ export function formatTableCell(before, after = before) {
 function attachRowHandle(wrap, table) {
   const handle = document.createElement('div');
   handle.className = 'md-row-handle';
-  handle.title = tr('Select row — drag or Shift+click for more');
+  handle.title = tr('Select row — drag to move, Shift+click for more');
   handle.hidden = true;
   wrap.appendChild(handle);
   const show = (row) => {
@@ -575,7 +577,7 @@ function attachRowHandle(wrap, table) {
 function attachColHandle(wrap, table) {
   const handle = document.createElement('div');
   handle.className = 'md-col-handle';
-  handle.title = tr('Select column — drag or Shift+click for more');
+  handle.title = tr('Select column — drag to move, Shift+click for more');
   handle.hidden = true;
   wrap.appendChild(handle);
   const show = (cell) => {
@@ -662,8 +664,10 @@ export class EditableTableWidget extends WidgetType {
     // the row handle, which are deleted and pasted as rows; with `cols` for whole columns, taken
     // by the column handle.
     let sel = null;
-    let dragging = false; // the row handle is held
-    let colDrag = false; // the column handle is held
+    let dragging = false; // the row handle is held, to move the selected rows
+    let colDrag = false; // the column handle is held, to move the selected columns
+    let drop = null; // the row or column the held ones would go before, once the drag says so
+    let single = null; // the row or column to go back to when a press on several turns out a click
     let press = null; // the cell the left button went down in, while it is held
     let overCells = false; // that press has been dragged on to other cells
     let composing = false;
@@ -1456,7 +1460,13 @@ export class EditableTableWidget extends WidgetType {
       e.preventDefault();
       e.stopPropagation();
       const r = Number(handle.dataset.r);
-      selectRows(e.shiftKey ? (sel && sel.rows ? sel.anchor.r : state.last.r) : r, r);
+      if (e.shiftKey) {
+        selectRows(sel && sel.rows ? sel.anchor.r : state.last.r, r);
+        return;
+      }
+      // a press on one of several selected rows may be the start of moving them all
+      if (rowSelected(r) && rowRange().to > rowRange().from) single = r;
+      else selectRows(r, r);
       dragging = true;
     });
     handle.addEventListener('contextmenu', (e) => {
@@ -1472,7 +1482,12 @@ export class EditableTableWidget extends WidgetType {
       e.preventDefault();
       e.stopPropagation();
       const c = Number(colHandle.dataset.c);
-      selectCols(e.shiftKey ? (sel && sel.cols ? sel.anchor.c : state.last.c) : c, c);
+      if (e.shiftKey) {
+        selectCols(sel && sel.cols ? sel.anchor.c : state.last.c, c);
+        return;
+      }
+      if (sel && sel.cols && cellSelected(-1, c) && rect().right > rect().left) single = c;
+      else selectCols(c, c);
       colDrag = true;
     });
     colHandle.addEventListener('contextmenu', (e) => {
@@ -1508,18 +1523,49 @@ export class EditableTableWidget extends WidgetType {
     };
     let pointer = null; // where the mouse is, while it drags over rows, columns or cells
     let scroller = 0;
-    // Takes the selection to the row, column or cell the drag has reached.
+    // A line where the rows or columns held by their handle would go.
+    const dropLine = document.createElement('div');
+    dropLine.className = 'md-drop-line';
+    dropLine.hidden = true;
+    wrap.appendChild(dropLine);
+    const showDrop = (at) => {
+      drop = at;
+      wrap.classList.toggle('md-moving', dragging || colDrag);
+      dropLine.hidden = at === null;
+      if (at === null) return;
+      const host = wrap.getBoundingClientRect();
+      const box = table.getBoundingClientRect();
+      const put = (left, top, width, height) => {
+        dropLine.style.left = left - host.left + wrap.scrollLeft + 'px';
+        dropLine.style.top = top - host.top + wrap.scrollTop + 'px';
+        dropLine.style.width = width + 'px';
+        dropLine.style.height = height + 'px';
+      };
+      if (colDrag) {
+        const cells = table.rows[0].cells;
+        const x = at < cells.length ? cells[at].getBoundingClientRect().left : cells[cells.length - 1].getBoundingClientRect().right;
+        put(x - 1, box.top, 2, box.height);
+      } else {
+        const rows = table.tBodies[0].rows;
+        const y = at < rows.length ? rows[at].getBoundingClientRect().top : rows[rows.length - 1].getBoundingClientRect().bottom;
+        put(box.left, y - 1, box.width, 2);
+      }
+    };
+    // How many of `boxes` the mouse has passed the middle of: the place it points between them.
+    const gapAt = (boxes, at, side, size) => boxes.filter((el) => at > el.getBoundingClientRect()[side] + el.getBoundingClientRect()[size] / 2).length;
+    // Takes the drag to the cell it has reached, or shows where the held rows or columns would go.
     const dragTo = (point) => {
       if (colDrag) {
         if (!sel || !sel.cols) return;
-        const c = colUnder(point.x);
-        if (c !== sel.head.c) selectCols(sel.anchor.c, c);
+        const at = gapAt([...table.rows[0].cells], point.x, 'left', 'width');
+        showDrop(at < rect().left || at > rect().right + 1 ? at : null);
         return;
       }
       if (dragging) {
         if (!sel || !sel.rows) return;
-        const r = rowUnder(point.y).rowIndex - 1;
-        if (r !== sel.head.r) selectRows(sel.anchor.r, r);
+        const { from, to } = rowRange();
+        const at = gapAt([...table.tBodies[0].rows], point.y, 'top', 'height');
+        showDrop(from >= 0 && (at < from || at > to + 1) ? at : null); // the header row stays
         return;
       }
       // Inside the cell the press began in, the browser selects text. Reaching another cell turns
@@ -1561,8 +1607,11 @@ export class EditableTableWidget extends WidgetType {
     const onDrag = (e) => {
       if (!dragging && !colDrag && !press) return;
       if (!(e.buttons & 1)) {
+        showDrop(null);
+        single = null;
         dragging = false;
         colDrag = false;
+        wrap.classList.remove('md-moving');
         press = null;
         pointer = null;
         return;
@@ -1572,7 +1621,31 @@ export class EditableTableWidget extends WidgetType {
       dragTo(pointer);
       if (!scroller) scroller = requestAnimationFrame(edgeScroll);
     };
+    // The rows or columns held by their handle go where the line is; let go anywhere else, a
+    // press on several of them was a click, and takes the one under it.
+    const dropHeld = () => {
+      const at = drop;
+      const one = single;
+      const cols = colDrag;
+      showDrop(null);
+      single = null;
+      wrap.classList.remove('md-moving');
+      if (!sel || !(cols ? sel.cols : sel.rows)) return;
+      if (at === null) {
+        if (one !== null) (cols ? selectCols : selectRows)(one, one);
+        return;
+      }
+      const box = rect();
+      commit();
+      const start = cols ? moveColsTo(model, box.left, box.right, at) : moveRowsTo(model, box.top, box.bottom, at);
+      if (start < 0) return;
+      commit({ annotations: isolateHistory.of('full'), userEvent: 'move' }); // before the redraw, as in moveBy
+      render();
+      if (cols) selectCols(start, start + box.right - box.left);
+      else selectRows(start, start + box.bottom - box.top);
+    };
     const onDragEnd = () => {
+      if (dragging || colDrag) dropHeld();
       dragging = false;
       colDrag = false;
       press = null;
