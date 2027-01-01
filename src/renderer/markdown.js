@@ -307,8 +307,12 @@ mdit.core.ruler.after('block', 'posemark_table_widths', (state) => {
   };
   state.tokens.forEach((open, i) => {
     if (open.type !== 'table_open' || !open.map) return;
-    // a table in a quote or a list item has their marks before each of its lines
-    const source = lines.slice(open.map[0], open.map[1]).map((line) => line.replace(/^[\s>]*/, '')).filter((line) => line.trim());
+    // a table in a quote or a list item has their marks before each of its lines, and the mark
+    // of the item itself before the first
+    const source = lines
+      .slice(open.map[0], open.map[1])
+      .map((line, n) => line.replace(n ? /^[\s>]*/ : /^[\s>]*(?:(?:[-+*]|\d+[.)])\s+[\s>]*)*/, ''))
+      .filter((line) => line.trim());
     const widths = tableWidths(source);
     if (!widths) return;
     const sum = widths.reduce((a, b) => a + b, 0);

@@ -205,6 +205,11 @@ test('the dashes of the delimiter row give column widths, unless the table is on
   insertCols(model, 1, [['x'], ['y']]);
   assert.deepEqual(model.widths, [20, 12, 10, 5]);
   assert.equal(serializeTable(model).split('\n')[1], `| :${'-'.repeat(20)}: | ${'-'.repeat(12)} | ${'-'.repeat(10)} | ${'-'.repeat(5)}: |`);
+  // copied rows and cells that take the header along take the widths of their columns too
+  assert.equal(serializeRows(model, -1, 0), serializeTable({ ...model, rows: model.rows.slice(0, 1) }));
+  assert.deepEqual(parseTable(serializeRows(model, -1, model.rows.length - 1)).widths, model.widths);
+  assert.deepEqual(parseTable(serializeCells(model, { top: -1, bottom: 0, left: 1, right: 2 })).widths, model.widths.slice(1, 3));
+  assert.doesNotMatch(serializeCells(model, { top: 0, bottom: 0, left: 0, right: 1 }), /---/);
   // widths that would put the pipes under each other are written one dash off, so they read back
   model = parseTable('| abcd | efgh |\n| --- | --- |\n| ijkl | mnop |');
   model.widths = [4, 4];
@@ -222,6 +227,10 @@ test('the dashes of the delimiter row give column widths, unless the table is on
   // more than the text width fills it in proportion; a quoted table reads the same
   assert.match(mdit.render(`| a | b |\n| ${'-'.repeat(90)} | ${'-'.repeat(30)} |\n| 1 | 2 |`), /<table style="width:100%;[^"]*">\s*<thead>\s*<tr>\s*<th style="width:75%">/);
   assert.match(mdit.render('> | a | b |\n> | ---------- | --- |\n> | 1 | 2 |'), /<table style="width:13%;/);
+  // and in a list item, where the mark of the item stands before the header only
+  assert.doesNotMatch(mdit.render('- | name   | n   |\n  | ------ | --- |\n  | pear   | 10  |'), /width/);
+  assert.doesNotMatch(mdit.render('1. > | name   | n   |\n   > | ------ | --- |\n   > | pear   | 10  |'), /width/);
+  assert.match(mdit.render('- | a | b |\n  | ---------- | --- |\n  | 1 | 2 |'), /<table style="width:13%;/);
 });
 
 test('rows sort by a column: numbers as numbers, empty cells last, equal rows in their order', () => {

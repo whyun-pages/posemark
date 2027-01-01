@@ -126,11 +126,11 @@ function delimiterSource(aligns, widths = null) {
   return '| ' + delim.join(' | ') + ' |';
 }
 
-export function serializeTable(model) {
-  const head = rowSource(model.header);
-  const rows = model.rows.map(rowSource);
-  let widths = model.widths || null;
-  let delim = delimiterSource(model.aligns, widths);
+/** The lines of a table: its header, a delimiter row that carries the widths, and its rows. */
+function tableLines(header, aligns, widths, body) {
+  const head = rowSource(header);
+  const rows = body.map(rowSource);
+  let delim = delimiterSource(aligns, widths);
   if (widths && !tableWidths([head, delim, ...rows])) {
     // the pipes happen to stand under each other, which reads as a table drawn that way: one
     // dash more or less keeps the widths readable
@@ -138,17 +138,20 @@ export function serializeTable(model) {
     const last = widths.length - 1;
     widths[last] = Math.max(MIN_WIDTH, widths[last]) + (widths.reduce((a, b) => a + b, 0) < 100 ? 1 : -1);
     if (widths[last] < MIN_WIDTH) widths[last] = MIN_WIDTH + 1;
-    delim = delimiterSource(model.aligns, widths);
+    delim = delimiterSource(aligns, widths);
   }
-  return [head, delim, ...rows].join('\n');
+  return [head, delim, ...rows];
+}
+
+export function serializeTable(model) {
+  return tableLines(model.header, model.aligns, model.widths || null, model.rows).join('\n');
 }
 
 /** Rows `from`…`to` as Markdown. Row -1 is the header, which brings its delimiter row along. */
 export function serializeRows(model, from, to) {
-  const out = [];
-  if (from < 0) out.push(rowSource(model.header), delimiterSource(model.aligns));
-  for (let r = Math.max(0, from); r <= to; r++) out.push(rowSource(model.rows[r]));
-  return out.join('\n');
+  const body = model.rows.slice(Math.max(0, from), to + 1);
+  if (from < 0) return tableLines(model.header, model.aligns, model.widths || null, body).join('\n');
+  return body.map(rowSource).join('\n');
 }
 
 /** The rectangle two cells span: rows `top`…`bottom` (-1 is the header), columns `left`…`right`. */
@@ -172,12 +175,10 @@ export function cellsIn(model, rect) {
 
 /** A rectangle of cells as Markdown rows; the header in it brings its delimiter row along. */
 export function serializeCells(model, rect) {
-  const out = [];
-  for (let r = rect.top; r <= rect.bottom; r++) {
-    out.push(rowSource(rowOf(model, r).slice(rect.left, rect.right + 1)));
-    if (r < 0) out.push(delimiterSource(model.aligns.slice(rect.left, rect.right + 1)));
-  }
-  return out.join('\n');
+  const cut = (list) => list.slice(rect.left, rect.right + 1);
+  const body = model.rows.slice(Math.max(0, rect.top), rect.bottom + 1).map(cut);
+  if (rect.top < 0) return tableLines(cut(model.header), cut(model.aligns), model.widths ? cut(model.widths) : null, body).join('\n');
+  return body.map(rowSource).join('\n');
 }
 
 /** Empties the cells of a rectangle; false when they were empty already. */
