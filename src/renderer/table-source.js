@@ -38,6 +38,59 @@ export function splitTableRow(line) {
   return scanRow(line).map((cell) => cell.text);
 }
 
+// Where the pipes of a row stand: counted in characters, and in the columns a monospaced font
+// gives them (East Asian characters take two).
+const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/;
+function pipesOf(line) {
+  const text = line.trim();
+  const at = [];
+  const wide = [];
+  let w = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\') {
+      i++;
+      w += 2;
+      continue;
+    }
+    if (text[i] === '|') {
+      at.push(i);
+      wide.push(w);
+    }
+    w += WIDE.test(text[i]) ? 2 : 1;
+  }
+  return { at: at.join(), wide: wide.join() };
+}
+
+/**
+ * The column widths a table's delimiter row asks for, from its lines (header, delimiter, rows):
+ * one number per column, the count of its dashes, read as a percentage of the text width. More
+ * than 100 in all fills the width in those proportions. Pandoc reads the dashes the same way.
+ *
+ * null when the row asks for nothing: it has the usual three dashes or fewer everywhere, or the
+ * table is drawn with its pipes under each other, where the dashes only follow the text.
+ */
+export function tableWidths(lines) {
+  const dashes = splitTableRow(lines[1] || '').map((cell) => (cell.match(/-/g) || []).length);
+  if (!dashes.length || Math.max(...dashes) <= 3) return null;
+  const ruler = pipesOf(lines[1]);
+  if (lines.every((line) => pipesOf(line).at === ruler.at) || lines.every((line) => pipesOf(line).wide === ruler.wide)) return null;
+  return dashes.map((n) => Math.max(1, n));
+}
+
+/** The least a column can be given: one dash more than a delimiter row has without widths. */
+export const MIN_WIDTH = 4;
+
+/** Keeps the widths in step with `n` columns put in at `at`, or `-n` taken out there. */
+export function fitWidths(model, at, n) {
+  if (!model.widths) return;
+  if (n < 0) {
+    model.widths.splice(at, -n);
+    return;
+  }
+  const mean = Math.round(model.widths.reduce((a, b) => a + b, 0) / Math.max(1, model.widths.length));
+  model.widths.splice(at, 0, ...new Array(n).fill(Math.max(MIN_WIDTH, mean)));
+}
+
 export function parseTable(source) {
   const lines = source.split('\n').filter((l) => l.trim());
   const header = splitTableRow(lines[0] || '');
@@ -53,21 +106,41 @@ export function parseTable(source) {
     while (a.length < cols) a.push('');
     return a;
   };
-  return { header: pad(header), aligns: pad(aligns), rows: rows.map(pad) };
+  const model = { header: pad(header), aligns: pad(aligns), rows: rows.map(pad), widths: tableWidths(lines) };
+  if (model.widths) {
+    const had = model.widths.length;
+    model.widths.length = Math.min(had, cols);
+    fitWidths(model, model.widths.length, cols - model.widths.length);
+  }
+  return model;
 }
 
 const escapeCell = (c) => c.replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ').trim();
 const rowSource = (cells) => '| ' + cells.map(escapeCell).join(' | ') + ' |';
 
-function delimiterSource(aligns) {
-  const delim = aligns.map((a) =>
-    a === 'center' ? ':---:' : a === 'right' ? '---:' : a === 'left' ? ':---' : '---',
-  );
+function delimiterSource(aligns, widths = null) {
+  const delim = aligns.map((a, i) => {
+    const dashes = '-'.repeat(widths ? Math.max(3, widths[i] || 0) : 3);
+    return a === 'center' ? `:${dashes}:` : a === 'right' ? `${dashes}:` : a === 'left' ? `:${dashes}` : dashes;
+  });
   return '| ' + delim.join(' | ') + ' |';
 }
 
 export function serializeTable(model) {
-  return [rowSource(model.header), delimiterSource(model.aligns), ...model.rows.map(rowSource)].join('\n');
+  const head = rowSource(model.header);
+  const rows = model.rows.map(rowSource);
+  let widths = model.widths || null;
+  let delim = delimiterSource(model.aligns, widths);
+  if (widths && !tableWidths([head, delim, ...rows])) {
+    // the pipes happen to stand under each other, which reads as a table drawn that way: one
+    // dash more or less keeps the widths readable
+    widths = widths.slice();
+    const last = widths.length - 1;
+    widths[last] = Math.max(MIN_WIDTH, widths[last]) + (widths.reduce((a, b) => a + b, 0) < 100 ? 1 : -1);
+    if (widths[last] < MIN_WIDTH) widths[last] = MIN_WIDTH + 1;
+    delim = delimiterSource(model.aligns, widths);
+  }
+  return [head, delim, ...rows].join('\n');
 }
 
 /** Rows `from`…`to` as Markdown. Row -1 is the header, which brings its delimiter row along. */
@@ -219,6 +292,7 @@ export function pasteCells(model, at, cells, fill = null) {
   const height = Math.max(tall, fill ? fill.bottom - fill.top + 1 : 0);
   const width = Math.max(wide, fill ? fill.right - fill.left + 1 : 0);
   while (model.header.length < start.c + width) {
+    fitWidths(model, model.header.length, 1);
     model.header.push('');
     model.aligns.push('');
     for (const row of model.rows) row.push('');
@@ -241,6 +315,7 @@ export function insertCols(model, at, cells, aligns = []) {
   const wide = Math.max(0, ...rows.map((row) => row.length));
   if (!wide || at < 0 || at > model.header.length) return 0;
   const line = (i) => Array.from({ length: wide }, (_, j) => String((rows[i] || [])[j] ?? ''));
+  fitWidths(model, at, wide);
   model.header.splice(at, 0, ...line(0));
   model.aligns.splice(at, 0, ...Array.from({ length: wide }, (_, j) => (['left', 'center', 'right'].includes(aligns[j]) ? aligns[j] : '')));
   model.rows.forEach((row, i) => row.splice(at, 0, ...line(i + 1)));
@@ -272,7 +347,7 @@ export function moveCols(model, from, to, by) {
   const n = model.header.length;
   if (!by || from < 0 || to < from || to >= n) return false;
   if (by < 0 ? from < 1 : to > n - 2) return false;
-  for (const list of [model.header, model.aligns, ...model.rows]) shift(list, from, to, by);
+  for (const list of [model.header, model.aligns, ...(model.widths ? [model.widths] : []), ...model.rows]) shift(list, from, to, by);
   return true;
 }
 
@@ -304,7 +379,7 @@ export function moveColsTo(model, from, to, at) {
   const n = model.header.length;
   if (from < 0 || to < from || to >= n || at < 0 || at > n) return -1;
   let start = -1;
-  for (const list of [model.header, model.aligns, ...model.rows]) start = carry(list, from, to, at);
+  for (const list of [model.header, model.aligns, ...(model.widths ? [model.widths] : []), ...model.rows]) start = carry(list, from, to, at);
   return start;
 }
 

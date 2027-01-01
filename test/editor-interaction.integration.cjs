@@ -957,6 +957,63 @@ const cases = [
     },
   },
 
+  // ---- table: column widths
+  {
+    id: 'table-col-resize',
+    area: 'table',
+    name: 'Dragging the edge of a column writes its width into the delimiter row; the rendered table shows it, Reset takes it away',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      const delim = async () => (await t.state()).doc.split('\n')[3];
+      const dashes = (line) => line.split('|').slice(1, -1).map((cell) => (cell.match(/-/g) || []).length);
+      const shape = () => js(`(() => {
+        const table = document.querySelector('.cm-content .md-table table');
+        const host = table.closest('.md-table');
+        return { full: host.clientWidth, cols: [...table.rows[0].cells].map((c) => c.getBoundingClientRect().width), right: table.rows[0].cells[0].getBoundingClientRect().right, y: table.rows[1].getBoundingClientRect().top + 8 };
+      })()`);
+      await step(['clickCell', 1, 1]);
+      const before = await shape();
+      const send = async (type, x, extra = {}) => {
+        win.webContents.sendInputEvent({ type, x: Math.round(x), y: Math.round(before.y), ...extra });
+        await sleep(70);
+      };
+      const held = { modifiers: ['leftButtonDown'], button: 'left' };
+      await send('mouseMove', before.right - 12);
+      await send('mouseMove', before.right);
+      const offered = await js(`!document.querySelector('.cm-content .md-col-resizer').hidden`);
+      await send('mouseDown', before.right, { button: 'left', clickCount: 1 });
+      await send('mouseMove', before.right + 30, held);
+      await send('mouseMove', before.right + 60, held);
+      await send('mouseUp', before.right + 60, { button: 'left', clickCount: 1 });
+      await sleep(200);
+      const wide = dashes(await delim());
+      const grid = await shape();
+      // the first column is wider by what the mouse moved (the table is centred, so twice that), the others as they were
+      const pct = (px) => Math.round((px / before.full) * 100);
+      const want = [pct(before.cols[0]) + Math.round((120 / before.full) * 100), pct(before.cols[1]), pct(before.cols[2])];
+      const near = (a, b, by) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) <= by);
+      await t.key('Escape'); // out of the grid: the rendered table
+      await sleep(250);
+      const shown = await shape();
+      await step(['clickCell', 1, 1]);
+      const p = await t.cellCentre([1, 1]);
+      for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: Math.round(p.x), y: Math.round(p.y), button: 'right', clickCount: 1 });
+      await sleep(150);
+      await js(`[...document.querySelectorAll('.md-tbl-menu:not([hidden]) button')].find((b) => ['Reset column widths', '恢复默认列宽'].includes(b.textContent)).click()`);
+      await sleep(200);
+      const reset = await delim();
+      await t.key('Ctrl+Z');
+      await sleep(200);
+      const undone = dashes(await delim());
+      return same(
+        [offered, near(wide, want, 1), near(grid.cols, shown.cols, 2), grid.cols[0] - before.cols[0] > 90, reset, undone],
+        [true, true, true, true, '| --- | --- | --- |', wide],
+      ).ok
+        ? same(1, 1)
+        : same({ offered, wide, want, grid: grid.cols, shown: shown.cols, before: before.cols, reset, undone }, 'see above');
+    },
+  },
+
   // ---- table: sorting by a column
   {
     id: 'table-sort-menu',

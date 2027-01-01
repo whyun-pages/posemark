@@ -16,6 +16,7 @@ import {
   moveCols,
   moveRowsTo,
   moveColsTo,
+  tableWidths,
   sortRows,
   formatCells,
   parseCellsText,
@@ -176,6 +177,51 @@ test('rows and columns go to stand before another one', () => {
   assert.equal(serializeTable(model), '| c | a | b |\n| ---: | --- | :---: |\n| 3 | 1 | 2 |\n| 6 | 4 | 5 |\n| 9 | 7 | 8 |\n| z | x | y |');
   assert.equal(moveColsTo(model, 1, 1, 2), -1);
   assert.equal(moveColsTo(model, 0, 0, 4), -1);
+});
+
+test('the dashes of the delimiter row give column widths, unless the table is only drawn that way', async () => {
+  const lines = (source) => source.split('\n');
+  assert.equal(tableWidths(lines('| a | b |\n| --- | --- |\n| 1 | 2 |')), null);
+  assert.equal(tableWidths(lines('| a | b |\n| :--- | ---: |\n| 1 | 2 |')), null); // colons are not width
+  assert.deepEqual(tableWidths(lines('| a | b |\n| ---------- | :--------------------: |\n| 1 | 2 |')), [10, 20]);
+  assert.deepEqual(tableWidths(lines('a | b\n-----|---\n1 | 2')), [5, 3]);
+  // pipes under each other: the dashes follow the text, as a formatter leaves them
+  assert.equal(tableWidths(lines('| name   | n   |\n| ------ | --- |\n| pear   | 10  |')), null);
+  assert.equal(tableWidths(lines('| 名称 | n   |\n| ---- | --- |\n| 梨   | 10  |')), null);
+  // but one row out of line is enough to read the dashes
+  assert.deepEqual(tableWidths(lines('| name   | n   |\n| ------ | --- |\n| pear | 10 |')), [6, 3]);
+
+  // a model keeps its widths through writing and reading
+  const source = '| a | b | c |\n| ---------- | :--------------------: | -----: |\n| 1 | 2 | 3 |';
+  let model = parseTable(source);
+  assert.deepEqual(model.widths, [10, 20, 5]);
+  assert.equal(serializeTable(model), source);
+  assert.equal(parseTable('| a | b |\n| --- | --- |\n| 1 | 2 |').widths, null);
+  // the columns take their widths with them, and a new one gets the mean
+  moveColsTo(model, 0, 0, 3);
+  assert.deepEqual(model.widths, [20, 5, 10]);
+  moveCols(model, 2, 2, -1);
+  assert.deepEqual(model.widths, [20, 10, 5]);
+  insertCols(model, 1, [['x'], ['y']]);
+  assert.deepEqual(model.widths, [20, 12, 10, 5]);
+  assert.equal(serializeTable(model).split('\n')[1], `| :${'-'.repeat(20)}: | ${'-'.repeat(12)} | ${'-'.repeat(10)} | ${'-'.repeat(5)}: |`);
+  // widths that would put the pipes under each other are written one dash off, so they read back
+  model = parseTable('| abcd | efgh |\n| --- | --- |\n| ijkl | mnop |');
+  model.widths = [4, 4];
+  const written = serializeTable(model);
+  assert.equal(written.split('\n')[1], '| ---- | ----- |');
+  assert.deepEqual(parseTable(written).widths, [4, 5]);
+
+  // rendered: the table as wide as the sum, the header cells sharing it
+  const { mdit } = await import('../src/renderer/markdown.js');
+  const html = mdit.render(source);
+  assert.match(html, /<table style="width:35%;table-layout:fixed;overflow-wrap:anywhere">/);
+  assert.match(html, /<th style="width:28\.57%">a<\/th>/);
+  assert.match(html, /<th style="text-align:center;width:57\.14%">b<\/th>/);
+  assert.doesNotMatch(mdit.render('| a | b |\n| --- | --- |\n| 1 | 2 |'), /width/);
+  // more than the text width fills it in proportion; a quoted table reads the same
+  assert.match(mdit.render(`| a | b |\n| ${'-'.repeat(90)} | ${'-'.repeat(30)} |\n| 1 | 2 |`), /<table style="width:100%;[^"]*">\s*<thead>\s*<tr>\s*<th style="width:75%">/);
+  assert.match(mdit.render('> | a | b |\n> | ---------- | --- |\n> | 1 | 2 |'), /<table style="width:13%;/);
 });
 
 test('rows sort by a column: numbers as numbers, empty cells last, equal rows in their order', () => {
