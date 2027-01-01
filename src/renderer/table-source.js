@@ -276,6 +276,38 @@ export function moveCols(model, from, to, by) {
   return true;
 }
 
+// `list[from..to]` goes to stand before what is now item `at`. Returns where it begins then,
+// or -1 when that is where it stands already.
+function carry(list, from, to, at) {
+  if (at >= from && at <= to + 1) return -1;
+  const n = to - from + 1;
+  const start = at > to ? at - n : at;
+  list.splice(start, 0, ...list.splice(from, n));
+  return start;
+}
+
+/**
+ * Takes body rows `from`…`to` to stand before row `at` (the number of rows puts them last).
+ * The header row is not among them. Returns the row they begin at then, or -1 when nothing moved.
+ */
+export function moveRowsTo(model, from, to, at) {
+  if (from < 0 || to < from || to >= model.rows.length || at < 0 || at > model.rows.length) return -1;
+  return carry(model.rows, from, to, at);
+}
+
+/**
+ * Takes columns `from`…`to` to stand before column `at` (the number of columns puts them
+ * last), their header cells and alignment with them. Returns the column they begin at then, or
+ * -1 when nothing moved.
+ */
+export function moveColsTo(model, from, to, at) {
+  const n = model.header.length;
+  if (from < 0 || to < from || to >= n || at < 0 || at > n) return -1;
+  let start = -1;
+  for (const list of [model.header, model.aligns, ...model.rows]) start = carry(list, from, to, at);
+  return start;
+}
+
 // A cell that reads as a number: digits with or without thousands separators, a decimal part,
 // a sign, a currency sign before it or a percent sign after it.
 const NUMBER = /^[-+]?[$¥€£]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?%?$|^[-+]?[$¥€£]?\.\d+%?$/;

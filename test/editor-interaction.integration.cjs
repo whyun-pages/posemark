@@ -511,7 +511,8 @@ const cases = [
     fresh: true,
     run: async (t) => {
       const doc = (await t.state()).doc;
-      await t.handle(0, { to: 1 });
+      await t.handle(0);
+      await t.handle(1, { shift: true });
       const picked = await t.rows();
       await t.key('Delete');
       await sleep(100);
@@ -606,7 +607,8 @@ const cases = [
       const picked = await t.rows();
       await t.key('Delete');
       const kept = (await t.state()).doc === doc;
-      await t.handle(-1, { to: 1 });
+      await t.handle(-1);
+      await t.handle(1, { shift: true });
       const all = await t.rows();
       await t.key('Delete');
       await sleep(100);
@@ -641,7 +643,8 @@ const cases = [
     name: 'Clicking a cell ends the row selection and edits the cell',
     doc: `intro${CARET}\n\n${ROWS_DOC}\n\nend`,
     run: async (t) => {
-      await t.handle(0, { to: 2 });
+      await t.handle(0);
+      await t.handle(2, { shift: true });
       await step(['clickCell', 1, 1]);
       const got = [await t.rows(), (await t.cell())[0]];
       await t.key('End');
@@ -660,7 +663,8 @@ const cases = [
     fresh: true,
     run: async (t) => {
       const doc = (await t.state()).doc;
-      await t.colHandle(1, { to: 2 });
+      await t.colHandle(1);
+      await t.colHandle(2, { shift: true });
       const picked = await t.cols();
       await t.key('Delete');
       await sleep(150);
@@ -734,7 +738,8 @@ const cases = [
     name: 'Deleting every column leaves one empty column',
     doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
     run: async (t) => {
-      await t.colHandle(0, { to: 2 });
+      await t.colHandle(0);
+      await t.colHandle(2, { shift: true });
       const picked = await t.cols();
       await t.key('Delete');
       await sleep(150);
@@ -762,7 +767,8 @@ const cases = [
       await t.key('Shift+ArrowRight');
       const shown = await menu([2, 2], ['Align center', '居中']);
       const aligned = (await t.state()).doc.split('\n')[3];
-      await t.colHandle(1, { to: 2 });
+      await t.colHandle(1);
+      await t.colHandle(2, { shift: true });
       await menu([0, 1], ['Delete selected columns', '删除选中的列']);
       const rowsOffered = shown.some((x) => ['Delete selected rows', '删除选中的行'].includes(x));
       return same([one, rowsOffered, aligned, (await t.state()).doc], [[[1], 4], false, '| --- | :---: | :---: |', 'intro\n\n| h0 |\n| --- |\n| a0 |\n| b0 |\n| c0 |\n\nend']);
@@ -804,7 +810,8 @@ const cases = [
       const table = async () => (await t.state()).doc.split('\n').slice(2, 7).join('\n');
       const at = () => js(`[document.activeElement.dataset.r + ',' + document.activeElement.dataset.c, document.activeElement.textContent]`);
       await step(['clickCell', 1, 1]);
-      await t.handle(0, { to: 1 });
+      await t.handle(0);
+      await t.handle(1, { shift: true });
       await t.key('Alt+ArrowDown');
       const down = [await table(), await t.rows()];
       await t.key('Alt+ArrowDown');
@@ -898,6 +905,55 @@ const cases = [
       await sleep(200);
       const open = await js(`!document.querySelector('#table-size').hidden`);
       return same([label, open, (await t.state()).doc], ['2 × 3', false, 'intro\n\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n|  |  |\n|  |  |']);
+    },
+  },
+
+  // ---- table: dragging rows and columns by their handle
+  {
+    id: 'table-rows-drag-move',
+    area: 'table',
+    name: 'Dragging the row handle moves the row, or all the selected rows; the header row stays',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      const body = async () => (await t.state()).doc.split('\n').slice(2, 7).map((line) => line.split('|')[1].trim()).join(' ');
+      await step(['clickCell', 1, 1]);
+      await t.handle(0, { to: 2 });
+      const one = [await body(), await t.rows()];
+      await t.key('Ctrl+Z');
+      await sleep(200);
+      const undone = await body();
+      await t.handle(0, { to: 2 });
+      await t.handle(0);
+      await t.handle(1, { shift: true });
+      await t.handle(1, { to: 2 }); // held by one of the two selected rows
+      const two = [await body(), await t.rows()];
+      await t.handle(2); // a click on one of several takes that one
+      const clicked = await t.rows();
+      await t.handle(-1, { to: 1 });
+      const header = [await body(), await t.rows()];
+      await t.handle(1, { to: 2 });
+      await sleep(50);
+      return same(
+        [one, undone, two, clicked, header, await body()],
+        [['h0 --- b0 c0 a0', [2]], 'h0 --- a0 b0 c0', ['h0 --- a0 b0 c0', [1, 2]], [2], ['h0 --- a0 b0 c0', [-1]], 'h0 --- a0 c0 b0'],
+      );
+    },
+  },
+  {
+    id: 'table-cols-drag-move',
+    area: 'table',
+    name: 'Dragging the column handle moves the column, and it stays selected',
+    doc: `intro${CARET}\n\n${CELLS_DOC}\n\nend`,
+    run: async (t) => {
+      const head = async () => (await t.state()).doc.split('\n')[2];
+      const line = () => js(`(() => { const el = document.querySelector('.cm-content .md-drop-line'); return !!el && !el.hidden; })()`);
+      await step(['clickCell', 1, 1]);
+      await t.colHandle(0, { to: 2 });
+      const right = [await head(), await t.cols(), await line()];
+      await t.colHandle(2, { to: 0 });
+      const back = [await head(), await t.cols()];
+      await t.colHandle(1, { to: 1 });
+      return same([right, back, await head(), (await t.state()).doc.split('\n')[4]], [['| h1 | h2 | h0 |', [[2], 4], false], ['| h0 | h1 | h2 |', [[0], 4]], '| h0 | h1 | h2 |', '| a0 | a1 | a2 |']);
     },
   },
 
@@ -1949,11 +2005,15 @@ const t = {
     await sleep(120);
     if (to !== r) {
       const held = { modifiers: [...modifiers, 'leftButtonDown'], button: 'left' };
-      const end = await row(to);
-      await send('mouseMove', { x: grip.x, y: (grip.y + end.y) / 2 }, held);
-      await send('mouseMove', { x: grip.x, y: end.y }, held);
+      // past the middle of the row dragged to, so the held rows go beyond it
+      const end = (await row(to)).y + (to > r ? 5 : -5);
+      await send('mouseMove', { x: grip.x, y: (grip.y + end) / 2 }, held);
+      await send('mouseMove', { x: grip.x, y: end }, held);
+      await send('mouseUp', { x: grip.x, y: end }, { button: 'left', clickCount: 1 });
+      await sleep(100);
+      return;
     }
-    await send('mouseUp', to === r ? grip : { x: grip.x, y: (await row(to)).y }, { button: 'left', clickCount: 1 });
+    await send('mouseUp', grip, { button: 'left', clickCount: 1 });
     await sleep(100);
   },
   // The columns selected as a whole, and how many cells that is.
@@ -1974,7 +2034,7 @@ const t = {
     let end = grip;
     if (to !== c) {
       const held = { modifiers: [...modifiers, 'leftButtonDown'], button: 'left' };
-      end = { x: (await t.cellCentre([-1, to])).x, y: grip.y };
+      end = { x: (await t.cellCentre([-1, to])).x + (to > c ? 6 : -6), y: grip.y }; // past the middle of that column
       await send('mouseMove', { x: (grip.x + end.x) / 2, y: grip.y }, held);
       await send('mouseMove', end, held);
     }

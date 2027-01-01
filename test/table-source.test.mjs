@@ -14,6 +14,8 @@ import {
   insertCols,
   moveRows,
   moveCols,
+  moveRowsTo,
+  moveColsTo,
   sortRows,
   formatCells,
   parseCellsText,
@@ -149,6 +151,31 @@ test('rows and columns move one place over, and stay when there is nowhere to go
   assert.equal(moveCols(model, 2, 2, 1), false);
   assert.equal(moveCols(model, 0, 2, 1), false);
   assert.equal(serializeTable(model), '| c | b | a |\n| ---: | :---: | --- |\n| 3 | 2 | 1 |\n| 6 | 5 | 4 |\n| 9 | 8 | 7 |');
+});
+
+test('rows and columns go to stand before another one', () => {
+  const source = '| a | b | c |\n| --- | :---: | ---: |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n| 7 | 8 | 9 |\n| x | y | z |';
+  const body = (model) => model.rows.map((row) => row.join('')).join(' ');
+  let model = parseTable(source);
+  assert.equal(moveRowsTo(model, 0, 0, 3), 2); // down past two rows
+  assert.equal(body(model), '456 789 123 xyz');
+  assert.equal(moveRowsTo(model, 2, 3, 0), 0); // two rows to the top
+  assert.equal(body(model), '123 xyz 456 789');
+  assert.equal(moveRowsTo(model, 0, 1, 4), 2); // and to the end
+  assert.equal(body(model), '456 789 123 xyz');
+  for (const at of [1, 2, 3]) assert.equal(moveRowsTo(model, 1, 2, at), -1); // where they are
+  assert.equal(moveRowsTo(model, -1, 0, 3), -1); // the header row does not move
+  assert.equal(moveRowsTo(model, 0, 0, 5), -1);
+  assert.equal(moveRowsTo(model, 0, 4, 0), -1);
+  assert.equal(body(model), '456 789 123 xyz');
+
+  model = parseTable(source);
+  assert.equal(moveColsTo(model, 0, 0, 3), 2);
+  assert.equal(serializeTable(model), '| b | c | a |\n| :---: | ---: | --- |\n| 2 | 3 | 1 |\n| 5 | 6 | 4 |\n| 8 | 9 | 7 |\n| y | z | x |');
+  assert.equal(moveColsTo(model, 1, 2, 0), 0);
+  assert.equal(serializeTable(model), '| c | a | b |\n| ---: | --- | :---: |\n| 3 | 1 | 2 |\n| 6 | 4 | 5 |\n| 9 | 7 | 8 |\n| z | x | y |');
+  assert.equal(moveColsTo(model, 1, 1, 2), -1);
+  assert.equal(moveColsTo(model, 0, 0, 4), -1);
 });
 
 test('rows sort by a column: numbers as numbers, empty cells last, equal rows in their order', () => {

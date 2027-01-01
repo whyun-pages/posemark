@@ -155,10 +155,11 @@ Right-click anything in the file tree for new file / new folder / rename / trash
   Markdown source (pipes escaped), and `Ctrl+Z` inside a cell undoes the edit. Right-click any cell
   (or hit the `⋮` at the end of the hint line) for rows/columns: insert row above/below, delete row,
   insert column left/right, delete column, and left/center/right alignment — each one rewrites the
-  Markdown, delimiter row included. Hover a row for its handle: click it to select the row, drag or
+  Markdown, delimiter row included. Hover a row for its handle: click it to select the row,
   `Shift`+click for more, then copy, cut or `Delete` them; rows cut or copied paste back as rows. A handle above each column
   does the same for whole columns, which paste back as columns to the right of the column you are in.
-  Move up / Move down / Move left / Move right in the same menu, or `Alt`+arrows, move the selected rows
+  **Drag a handle to move its row or column** (or all the selected ones) to where the line shows; the header
+  row stays. Move up / Move down / Move left / Move right in the same menu, or `Alt`+arrows, move the selected rows
   or columns one place over, or the row and column of the cell you are in (on macOS the keys work once
   rows or columns are selected). Sort ascending / Sort descending order the rows by the column you are in:
   numbers as numbers, empty cells last, the header row in place.
